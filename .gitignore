@@ -1,0 +1,8 @@
+.cache/
+.conda/
+.miniforge3/
+.pytest_cache/
+.tmp-Miniforge3-Linux-x86_64.sh
+.vscode/
+__pycache__/
+*.pyc

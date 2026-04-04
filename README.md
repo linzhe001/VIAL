@@ -29,19 +29,26 @@ You can install them as follows:
 conda create -n llama_factory python=3.10 -y
 conda activate llama_factory
 cd LLaMA-Factory
-pip install -e ".[torch,metrics,deepspeed,vllm,wandb]" --no-build-isolation
+pip install -e ".[torch,metrics,deepspeed]" --no-build-isolation
+pip install wandb
 conda deactivate
 
 # Environment for evaluation and verification with SkyThought
 conda create -n skythought python=3.10 -y
 conda activate skythought
-pip install torch==2.5.1 torchvision==0.20.1 torchaudio==2.5.1 --index-url https://download.pytorch.org/whl/cu121
+pip install torch==2.5.1 torchvision==0.20.1 torchaudio==2.5.1 \
+  --index-url https://download.pytorch.org/whl/cu121 \
+  --extra-index-url https://pypi.org/simple
 cd SkyThought
 pip install -e .
 cd ..
 pip install timeout-decorator==0.5.0
 conda deactivate
 ```
+
+If you bootstrap a repo-local Miniforge or micromamba setup, you can run `source ./activate_envs.sh` before `micromamba activate llama_factory` or `micromamba activate skythought`.
+
+The root-level sampling scripts under `variational_reasoning/` that import `vllm` can be run from the `skythought` environment to avoid forcing the LLaMA-Factory training environment onto a newer PyTorch stack.
 
 ## 🔎 Evaluation
 
