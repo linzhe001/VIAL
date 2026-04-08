@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+RUN_INITIAL_TRAIN="${RUN_INITIAL_TRAIN:-0}" \
+RUN_POSTERIOR_TRAIN="${RUN_POSTERIOR_TRAIN:-0}" \
+RUN_POSTERIOR_SAMPLE="${RUN_POSTERIOR_SAMPLE:-1}" \
+RUN_INITIAL_LOGP="${RUN_INITIAL_LOGP:-1}" \
+RUN_POSTERIOR_LOGP="${RUN_POSTERIOR_LOGP:-1}" \
+RUN_BUILD_GML="${RUN_BUILD_GML:-1}" \
+RUN_FINAL_TRAIN="${RUN_FINAL_TRAIN:-1}" \
+bash "${SCRIPT_DIR}/run-local-0.6b-gml-pipeline.sh" "$@"

@@ -68,6 +68,96 @@ We provide scripts to reproduce experiments.
 
 For example, training with **Qwen3-4B-Base** is included; other experiments can be reproduced by changing the model and dataset path.
 
+For the repo-local Qwen3-0.6B setup in this workspace, use the formal output directories under `LLaMA-Factory/output/`:
+
+- `Initial-Reasoning-0.6B`
+- `Variational-Posterior-0.6B`
+- `Variational-Reasoning-0.6B-GML`
+
+The `_smoke_*` and `_validate_*` directories are only sanity-check runs and should not be used as the default training checkpoints.
+
+### Local 0.6B workflow (recommended)
+
+This is the shortest fully local path currently wired in the repo. It uses the GML estimator for the final dataset because the accuracy-based path still depends on verification code and datasets that are not fully mirrored in this workspace.
+
+Steps 4 and 6 need `Bespoke-Stratos-17k-Reformatted`. If `datasets/Bespoke-Stratos-17k-Reformatted/data/` is missing locally, pass `--bespoke_dataset_name zhouxiangxin/Bespoke-Stratos-17k-Reformatted` to the corresponding command.
+
+If you want a single entrypoint for the whole local GML pipeline, use:
+
+```bash
+bash variational_reasoning/run-local-0.6b-gml-pipeline.sh
+```
+
+Useful environment overrides:
+
+- `TRAIN_DEEPSPEED_CONFIG=examples/deepspeed/ds_z3_offload_config.json`
+- `SEEDS="0 1 2 3 4 5 6 7"`
+- `RUN_FINAL_TRAIN=0` to stop after building the GML dataset
+- `FORCE_TRAIN=1` to rerun training stages even if model outputs already exist
+
+1. Train the initial reasoning model:
+
+```bash
+bash LLaMA-Factory/variational_reasoning/train/train_initial_reasoning_model/launch-local-0.6b.sh
+```
+
+2. Train the variational posterior:
+
+```bash
+bash LLaMA-Factory/variational_reasoning/train/train_variational_posterior/launch-local-0.6b.sh
+```
+
+3. Sample 8 posterior splits with seeds `0..7`:
+
+```bash
+bash variational_reasoning/run_vllm_posterior_batch.sh
+```
+
+4. Score the sampled posterior thoughts with the initial reasoning model:
+
+```bash
+bash variational_reasoning/launch-local-0.6b-estimate-initial-logp.sh \
+  --bespoke_dataset_name zhouxiangxin/Bespoke-Stratos-17k-Reformatted
+```
+
+5. Score the sampled posterior thoughts with the posterior model itself:
+
+```bash
+bash variational_reasoning/launch-local-0.6b-estimate-posterior-logp.sh
+```
+
+6. Build the final GML training dataset locally:
+
+```bash
+python variational_reasoning/build_data_GML.py \
+  --bespoke_dataset_name zhouxiangxin/Bespoke-Stratos-17k-Reformatted
+```
+
+This writes a local parquet dataset to `datasets/Variational-Posterior-0.6B-GML-mix`.
+
+7. Recompute the final-stage loss normalizer for the local GML mix:
+
+```bash
+cd LLaMA-Factory
+python -m variational_reasoning.data_process.compute_normalizer \
+  --dataset_path /home/linzhe/variational-reasoning/datasets/Variational-Posterior-0.6B-GML-mix \
+  --base_model_name /home/linzhe/variational-reasoning/models/Qwen3-0.6B-Base
+cd ..
+```
+
+8. Train the final reasoning model, overriding `constant_loss_normalizer` with the value printed in step 7:
+
+```bash
+bash LLaMA-Factory/variational_reasoning/train/train_final_reasoning_model/launch-local-0.6b.sh \
+  constant_loss_normalizer=<value_from_step_7>
+```
+
+If you want DeepSpeed offload for steps 1, 2, or 8, pass a CLI override such as:
+
+```bash
+deepspeed=examples/deepspeed/ds_z3_offload_config.json
+```
+
 All training scripts assume 2 nodes (2 x 8 H100 GPUs). If using a different number of nodes, adjust `gradient_accumulation_steps` in `LLaMA-Factory/examples/variational_reasoning/*.yaml` accordingly to keep the effective batch size constant.
 
 For some training steps (e.g., 1/2/9 below), you must precompute the value `constant_loss_normalizer` used in `LLaMA-Factory/examples/variational_reasoning/*.yaml`:
@@ -153,7 +243,7 @@ python variational_reasoning/build_data_Acc.py
 
 ### 9. Train the final reasoning model $\pi_\theta$
 
-Please refer to `LLaMA-Factory/variational_reasoning/train/train_variational_posterior`.
+Please refer to `LLaMA-Factory/variational_reasoning/train/train_final_reasoning_model`.
 
 
 ## 📖 Citation
