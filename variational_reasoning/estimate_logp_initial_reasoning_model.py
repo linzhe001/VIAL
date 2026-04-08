@@ -1,4 +1,6 @@
 import argparse
+from pathlib import Path
+
 import torch
 from transformers import AutoModelForCausalLM, AutoTokenizer
 from torch.utils.data import Dataset, DataLoader
@@ -8,42 +10,84 @@ import datasets
 from tqdm.auto import tqdm
 import torch.distributed as dist
 
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+DEFAULT_POSTERIOR_NAME = str(REPO_ROOT / "LLaMA-Factory" / "output" / "Variational-Posterior-0.6B")
+DEFAULT_INITIAL_REASONING_MODEL = str(REPO_ROOT / "LLaMA-Factory" / "output" / "Initial-Reasoning-0.6B")
+DEFAULT_ARTIFACT_ROOT = REPO_ROOT / "artifacts" / "variational_reasoning"
+DEFAULT_BESPOKE_DATASET_PATH = str(REPO_ROOT / "datasets" / "Bespoke-Stratos-17k-Reformatted")
+
 def apply_bespoke_stratos_reasoning_template(question: str):
     
     prompt = Template("<|im_start|>system\nYour role as an assistant involves thoroughly exploring questions through a systematic long thinking process before providing the final precise and accurate solutions. This requires engaging in a comprehensive cycle of analysis, summarizing, exploration, reassessment, reflection, backtracing, and iteration to develop well-considered thinking process. Please structure your response into two main sections: Thought and Solution. In the Thought section, detail your reasoning process using the specified format: <|begin_of_thought|> {thought with steps separated with '\\n\\n'} <|end_of_thought|> Each step should include detailed considerations such as analisying questions, summarizing relevant findings, brainstorming new ideas, verifying the accuracy of the current steps, refining any errors, and revisiting previous steps. In the Solution section, based on various attempts, explorations, and reflections from the Thought section, systematically present the final solution that you deem correct. The solution should remain a logical, accurate, concise expression style and detail necessary step needed to reach the conclusion, formatted as follows: <|begin_of_solution|> {final formatted, precise, and clear solution} <|end_of_solution|> Now, try to solve the following question through the above guidelines:<|im_end|>\n<|im_start|>user\n{{question}}<|im_end|>\n<|im_start|>assistant\n<|begin_of_thought|>\n\n", keep_trailing_newline=True).render(question=question)
     
     return prompt
+
+
+def load_dataset_split(local_path: str | None, dataset_name: str | None, split: str = "train"):
+    if local_path:
+        dataset_path = Path(local_path).expanduser().resolve()
+        if (dataset_path / "dataset_dict.json").exists() or (dataset_path / "state.json").exists():
+            loaded = datasets.load_from_disk(str(dataset_path))
+            return loaded[split] if isinstance(loaded, datasets.DatasetDict) else loaded
+
+        if dataset_path.is_file() and dataset_path.suffix == ".parquet":
+            return datasets.load_dataset("parquet", data_files=str(dataset_path), split=split)
+
+        data_dir = dataset_path / "data" if (dataset_path / "data").exists() else dataset_path
+        if data_dir.exists() and any(data_dir.glob("*.parquet")):
+            return datasets.load_dataset("parquet", data_dir=str(data_dir), split=split)
+
+    if not dataset_name:
+        raise ValueError("Either local_path or dataset_name must be provided.")
+
+    return datasets.load_dataset(dataset_name, split=split)
+
+
+def resolve_model_name_or_path(model_name_or_path: str) -> str:
+    candidate_path = Path(model_name_or_path).expanduser()
+    if candidate_path.exists():
+        return str(candidate_path.resolve())
+    return model_name_or_path
     
 
 deepspeed.init_distributed()
 
 args_parser = argparse.ArgumentParser()
 args_parser.add_argument('--split_idx', type=int, required=True, help='Index of the split to process')
-args_parser.add_argument('--posterior_name', type=str, default='zhouxiangxin/Variational-Posterior-PB-4B', help='specify the model path of trained variational poseterior')
-args_parser.add_argument('--initial_reasoning_model', type=str, default='zhouxiangxin/Initial-Reasoning-4B', help='specify the model path of trained initial reasoning model')
+args_parser.add_argument('--posterior_name', type=str, default=DEFAULT_POSTERIOR_NAME, help='Specify the model path of the trained variational posterior.')
+args_parser.add_argument('--initial_reasoning_model', type=str, default=DEFAULT_INITIAL_REASONING_MODEL, help='Specify the model path of the trained initial reasoning model.')
+args_parser.add_argument('--posterior_dataset_path', type=str, default=None, help='Local posterior dataset directory. Defaults to artifacts/variational_reasoning/<posterior_name>-<split_idx>.')
+args_parser.add_argument('--posterior_dataset_name', type=str, default=None, help='Optional Hugging Face dataset name for posterior samples.')
+args_parser.add_argument('--bespoke_dataset_path', type=str, default=DEFAULT_BESPOKE_DATASET_PATH, help='Local Bespoke-Stratos-17k-Reformatted dataset directory.')
+args_parser.add_argument('--bespoke_dataset_name', type=str, default=None, help='Optional Hugging Face dataset name for Bespoke-Stratos-17k-Reformatted.')
+args_parser.add_argument('--max_samples', type=int, default=None, help='Optional cap for a smoke test.')
+args_parser.add_argument('--output_dir', type=str, default=None, help='Local output directory. Defaults to artifacts/variational_reasoning/<posterior_name>-<split_idx>-initial_logps.')
+args_parser.add_argument('--push_to_hub_repo', type=str, default=None, help='Optional Hugging Face dataset repo to upload to.')
+args_parser.add_argument('--private', action='store_true', help='Upload to a private Hugging Face dataset repo.')
 args_parser.add_argument('--local_rank', type=int, default=-1, help='Local rank passed from deepspeed')  # this will provided automatically by DeepSpeed, so we should not specify it manually 
 
 args = args_parser.parse_args() 
 print(f'split_idx={args.split_idx}')
 
 
-if '/' in args.posterior_name:
-    clean_posterior_name = args.posterior_name.split('/')[-1]
-else:
-    clean_posterior_name = args.posterior_name
-
+clean_posterior_name = Path(args.posterior_name).name
 dataset_name = f"{clean_posterior_name}-{args.split_idx}"
-hf_dataset = datasets.load_dataset(f'zhouxiangxin/{dataset_name}')['train']  # users should specify their own huggingface account ID
-bespoke_dataset = datasets.load_dataset('zhouxiangxin/Bespoke-Stratos-17k-Reformatted')['train']
+posterior_dataset_path = args.posterior_dataset_path or str(DEFAULT_ARTIFACT_ROOT / dataset_name)
+hf_dataset = load_dataset_split(posterior_dataset_path, args.posterior_dataset_name)
+bespoke_dataset = load_dataset_split(args.bespoke_dataset_path, args.bespoke_dataset_name)
+if args.max_samples is not None:
+    limited_size = min(args.max_samples, len(hf_dataset), len(bespoke_dataset))
+    hf_dataset = hf_dataset.select(range(limited_size))
+    bespoke_dataset = bespoke_dataset.select(range(limited_size))
 
 assert len(hf_dataset) == len(bespoke_dataset)
 
-MODEL_NAME = args.initial_reasoning_model # e.g., 'zhouxiangxin/Initial-Reasoning-4B'
+MODEL_NAME = resolve_model_name_or_path(args.initial_reasoning_model)
 
 
 # config DeepSpeed Zero-3
 deepspeed_config = {
-    "train_batch_size": 8,  # total batch size
     "train_micro_batch_size_per_gpu": 1,  # batch size per GPU
     "gradient_accumulation_steps": 1,
     "zero_optimization": {
@@ -58,6 +102,11 @@ deepspeed_config = {
     "bf16": {"enabled": True}, 
     "steps_per_print": 50,
 }
+deepspeed_config["train_batch_size"] = (
+    deepspeed_config["train_micro_batch_size_per_gpu"]
+    * deepspeed_config["gradient_accumulation_steps"]
+    * dist.get_world_size()
+)
 
 class TextDataset(Dataset):
     def __init__(self, hf_dataset, bespoke_dataset, tokenizer, max_seq_len=32000):
@@ -335,8 +384,13 @@ if dist.get_rank() == 0:
     hf_dataset = hf_dataset.add_column('think_logps', flat_think_logprobs)
     hf_dataset = hf_dataset.add_column('answer_logps', flat_answer_logprobs)
     datasetdict = datasets.DatasetDict({'train': hf_dataset})
-    if '/' in dataset_name:
-        dataset_name = dataset_name.split('/')[-1]
-    dst_repo_name = f'zhouxiangxin/{dataset_name}-initial_logps'
-    print(f"Results uploaded to {dst_repo_name}")
-    datasetdict.push_to_hub(dst_repo_name, private=True)
+    output_dir = Path(args.output_dir or DEFAULT_ARTIFACT_ROOT / f"{dataset_name}-initial_logps")
+    datasetdict.save_to_disk(str(output_dir))
+    print(f"saved to local dataset: {output_dir}")
+
+    if args.push_to_hub_repo:
+        print(f"Results uploaded to {args.push_to_hub_repo}")
+        datasetdict.push_to_hub(args.push_to_hub_repo, private=args.private)
+
+if dist.is_initialized():
+    dist.destroy_process_group()

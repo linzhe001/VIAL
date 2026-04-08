@@ -3,6 +3,8 @@ deepspeed --num_gpus 8 --master_port=`bash get_free_port.sh` variational_reasoni
 """
 import argparse
 import os
+from pathlib import Path
+
 import torch
 import torch.nn as nn
 from transformers import AutoModelForCausalLM, AutoTokenizer
@@ -15,31 +17,68 @@ import datasets
 from tqdm.auto import tqdm
 import torch.distributed as dist
 
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+DEFAULT_POSTERIOR_NAME = str(REPO_ROOT / "LLaMA-Factory" / "output" / "Variational-Posterior-0.6B")
+DEFAULT_ARTIFACT_ROOT = REPO_ROOT / "artifacts" / "variational_reasoning"
+
 deepspeed.init_distributed()
+
+
+def load_dataset_split(local_path: str | None, dataset_name: str | None, split: str = "train"):
+    if local_path:
+        dataset_path = Path(local_path).expanduser().resolve()
+        if (dataset_path / "dataset_dict.json").exists() or (dataset_path / "state.json").exists():
+            loaded = datasets.load_from_disk(str(dataset_path))
+            return loaded[split] if isinstance(loaded, datasets.DatasetDict) else loaded
+
+        if dataset_path.is_file() and dataset_path.suffix == ".parquet":
+            return datasets.load_dataset("parquet", data_files=str(dataset_path), split=split)
+
+        data_dir = dataset_path / "data" if (dataset_path / "data").exists() else dataset_path
+        if data_dir.exists() and any(data_dir.glob("*.parquet")):
+            return datasets.load_dataset("parquet", data_dir=str(data_dir), split=split)
+
+    if not dataset_name:
+        raise ValueError("Either local_path or dataset_name must be provided.")
+
+    return datasets.load_dataset(dataset_name, split=split)
+
+
+def resolve_model_name_or_path(model_name_or_path: str) -> str:
+    candidate_path = Path(model_name_or_path).expanduser()
+    if candidate_path.exists():
+        return str(candidate_path.resolve())
+    return model_name_or_path
 
 args_parser = argparse.ArgumentParser()
 args_parser.add_argument('--split_idx', type=int, required=True, help='Index of the split to process')
-args_parser.add_argument('--posterior_name', type=str, default='zhouxiangxin/Variational-Posterior-PB-4B', help='specify the model path of trained variational poseterior')
+args_parser.add_argument('--posterior_name', type=str, default=DEFAULT_POSTERIOR_NAME, help='Specify the model path of the trained variational posterior.')
+args_parser.add_argument('--posterior_dataset_path', type=str, default=None, help='Local posterior dataset directory. Defaults to artifacts/variational_reasoning/<posterior_name>-<split_idx>.')
+args_parser.add_argument('--posterior_dataset_name', type=str, default=None, help='Optional Hugging Face dataset name for posterior samples.')
+args_parser.add_argument('--max_samples', type=int, default=None, help='Optional cap for a smoke test.')
+args_parser.add_argument('--output_dir', type=str, default=None, help='Local output directory. Defaults to artifacts/variational_reasoning/<posterior_name>-<split_idx>-posterior_logps.')
+args_parser.add_argument('--push_to_hub_repo', type=str, default=None, help='Optional Hugging Face dataset repo to upload to.')
+args_parser.add_argument('--private', action='store_true', help='Upload to a private Hugging Face dataset repo.')
 args_parser.add_argument('--local_rank', type=int, default=-1, help='Local rank passed from deepspeed')  # this will provided automatically by DeepSpeed, so we should not specify it manually 
 
 args = args_parser.parse_args() 
 print(f'split_idx={args.split_idx}')
 
-if '/' in args.posterior_name:
-    clean_posterior_name = args.posterior_name.split('/')[-1]
-else:
-    clean_posterior_name = args.posterior_name
+clean_posterior_name = Path(args.posterior_name).name
 
 dataset_name = f"{clean_posterior_name}-{args.split_idx}"
 
 
-hf_dataset = datasets.load_dataset(f'zhouxiangxin/{dataset_name}')['train']  # users should specify their own huggingface account ID
+posterior_dataset_path = args.posterior_dataset_path or str(DEFAULT_ARTIFACT_ROOT / dataset_name)
+hf_dataset = load_dataset_split(posterior_dataset_path, args.posterior_dataset_name)
+if args.max_samples is not None:
+    hf_dataset = hf_dataset.select(range(min(args.max_samples, len(hf_dataset))))
 
-MODEL_NAME = args.posterior_name
+MODEL_NAME = resolve_model_name_or_path(args.posterior_name)
 
 # config DeepSpeed Zero-3
 deepspeed_config = {
-    "train_batch_size": 8,  # total batch size
     "train_micro_batch_size_per_gpu": 1,  # batch size per GPU
     "gradient_accumulation_steps": 1,
     "zero_optimization": {
@@ -54,6 +93,11 @@ deepspeed_config = {
     "bf16": {"enabled": True}, 
     "steps_per_print": 50,
 }
+deepspeed_config["train_batch_size"] = (
+    deepspeed_config["train_micro_batch_size_per_gpu"]
+    * deepspeed_config["gradient_accumulation_steps"]
+    * dist.get_world_size()
+)
 
 class TextDataset(Dataset):
     def __init__(self, hf_dataset, tokenizer, max_seq_len=32000):
@@ -299,9 +343,13 @@ if dist.get_rank() == 0:
     # Add column and upload
     hf_dataset = hf_dataset.add_column('response_logps', flat_logprobs)
     datasetdict = datasets.DatasetDict({'train': hf_dataset})
+    output_dir = Path(args.output_dir or DEFAULT_ARTIFACT_ROOT / f"{dataset_name}-posterior_logps")
+    datasetdict.save_to_disk(str(output_dir))
+    print(f"saved to local dataset: {output_dir}")
 
-    if '/' in dataset_name:
-        dataset_name = dataset_name.split('/')[-1]
-    dst_repo_name = f'zhouxiangxin/{dataset_name}-posterior_logps'
-    print(f"Results uploaded to {dst_repo_name}")
-    datasetdict.push_to_hub(dst_repo_name, private=True)
+    if args.push_to_hub_repo:
+        print(f"Results uploaded to {args.push_to_hub_repo}")
+        datasetdict.push_to_hub(args.push_to_hub_repo, private=args.private)
+
+if dist.is_initialized():
+    dist.destroy_process_group()
