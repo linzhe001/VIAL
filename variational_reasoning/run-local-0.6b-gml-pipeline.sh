@@ -42,6 +42,8 @@ elif [[ "${FAST_MODE}" == "1" ]]; then
 fi
 
 BASE_MODEL_PATH="${BASE_MODEL_PATH:-${ROOT_DIR}/models/Qwen3-0.6B-Base}"
+INITIAL_TRAIN_DATASET_NAME="${INITIAL_TRAIN_DATASET_NAME:-Bespoke-Stratos-17k-Reasoning-4096}"
+INITIAL_TRAIN_DATASET_PATH="${INITIAL_TRAIN_DATASET_PATH:-${ROOT_DIR}/datasets/${INITIAL_TRAIN_DATASET_NAME}/data/train-00000-of-00001.parquet}"
 INITIAL_MODEL_PATH="${INITIAL_MODEL_PATH:-${DEFAULT_INITIAL_MODEL_PATH}}"
 POSTERIOR_MODEL_PATH="${POSTERIOR_MODEL_PATH:-${DEFAULT_POSTERIOR_MODEL_PATH}}"
 FINAL_MODEL_PATH="${FINAL_MODEL_PATH:-${DEFAULT_FINAL_MODEL_PATH}}"
@@ -77,7 +79,7 @@ if [[ "${SMOKE_MODE}" == "1" ]]; then
   TRAIN_NUM_EPOCHS="${TRAIN_NUM_EPOCHS:-1.0}"
   TRAIN_SAVE_STEPS="${TRAIN_SAVE_STEPS:-1}"
   TRAIN_LOGGING_STEPS="${TRAIN_LOGGING_STEPS:-1}"
-  TRAIN_CUTOFF_LEN="${TRAIN_CUTOFF_LEN:-2048}"
+  TRAIN_CUTOFF_LEN="${TRAIN_CUTOFF_LEN:-4096}"
   TRAIN_OVERWRITE_OUTPUT_DIR="${TRAIN_OVERWRITE_OUTPUT_DIR:-true}"
   TRAIN_REPORT_TO="${TRAIN_REPORT_TO:-none}"
   TRAIN_PLOT_LOSS="${TRAIN_PLOT_LOSS:-false}"
@@ -97,7 +99,7 @@ elif [[ "${FAST_MODE}" == "1" ]]; then
   TRAIN_NUM_EPOCHS="${TRAIN_NUM_EPOCHS:-1.0}"
   TRAIN_SAVE_STEPS="${TRAIN_SAVE_STEPS:-500}"
   TRAIN_LOGGING_STEPS="${TRAIN_LOGGING_STEPS:-10}"
-  TRAIN_CUTOFF_LEN="${TRAIN_CUTOFF_LEN:-2048}"
+  TRAIN_CUTOFF_LEN="${TRAIN_CUTOFF_LEN:-4096}"
   TRAIN_OVERWRITE_OUTPUT_DIR="${TRAIN_OVERWRITE_OUTPUT_DIR:-}"
   TRAIN_REPORT_TO="${TRAIN_REPORT_TO:-}"
   TRAIN_PLOT_LOSS="${TRAIN_PLOT_LOSS:-}"
@@ -117,7 +119,7 @@ else
   TRAIN_NUM_EPOCHS="${TRAIN_NUM_EPOCHS:-}"
   TRAIN_SAVE_STEPS="${TRAIN_SAVE_STEPS:-}"
   TRAIN_LOGGING_STEPS="${TRAIN_LOGGING_STEPS:-}"
-  TRAIN_CUTOFF_LEN="${TRAIN_CUTOFF_LEN:-2048}"
+  TRAIN_CUTOFF_LEN="${TRAIN_CUTOFF_LEN:-4096}"
   TRAIN_OVERWRITE_OUTPUT_DIR="${TRAIN_OVERWRITE_OUTPUT_DIR:-}"
   TRAIN_REPORT_TO="${TRAIN_REPORT_TO:-}"
   TRAIN_PLOT_LOSS="${TRAIN_PLOT_LOSS:-}"
@@ -292,6 +294,7 @@ print_run_configuration() {
   printf '[config] smoke_mode=%s\n' "${SMOKE_MODE}"
   printf '[config] fast_mode=%s\n' "${FAST_MODE}"
   printf '[config] base_model=%s\n' "${BASE_MODEL_PATH}"
+  printf '[config] initial_train_dataset=%s\n' "${INITIAL_TRAIN_DATASET_NAME}"
   printf '[config] initial_model=%s\n' "${INITIAL_MODEL_PATH}"
   printf '[config] posterior_model=%s\n' "${POSTERIOR_MODEL_PATH}"
   printf '[config] final_mix=%s\n' "${FINAL_MIX_PATH}"
@@ -327,7 +330,7 @@ else
 fi
 
 ensure_path_exists "${BASE_MODEL_PATH}" "base model"
-ensure_path_exists "${ROOT_DIR}/datasets/Bespoke-Stratos-17k-Reasoning/data/train-00000-of-00001.parquet" "initial training dataset"
+ensure_path_exists "${INITIAL_TRAIN_DATASET_PATH}" "initial training dataset"
 ensure_path_exists "${ROOT_DIR}/datasets/Bespoke-Stratos-17k-Train-Posterior-PB/data/train-00000-of-00001.parquet" "posterior training dataset"
 
 mkdir -p "${ARTIFACT_ROOT}"
@@ -414,6 +417,7 @@ if [[ "${RUN_INITIAL_TRAIN}" == "1" ]]; then
     MASTER_PORT="${INITIAL_MASTER_PORT}" bash "${INITIAL_TRAIN_SCRIPT}" \
       "${train_deepspeed_args[@]}" \
       "model_name_or_path=${BASE_MODEL_PATH}" \
+      "dataset=${INITIAL_TRAIN_DATASET_NAME}" \
       "dataset_dir=${INITIAL_DATASET_DIR}" \
       "output_dir=${INITIAL_MODEL_PATH}" \
       "run_name=${INITIAL_RUN_NAME}" \

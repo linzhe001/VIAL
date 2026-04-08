@@ -8,8 +8,8 @@ SKYTHOUGHT_BIN="${SKYTHOUGHT_BIN:-${ROOT_DIR}/.miniforge3/envs/skythought_latest
 PYTHON_BIN="${PYTHON_BIN:-${ROOT_DIR}/.miniforge3/envs/skythought_latest/bin/python}"
 
 BASE_MODEL="${BASE_MODEL:-${ROOT_DIR}/models/Qwen3-0.6B-Base}"
-INITIAL_MODEL="${INITIAL_MODEL:-${ROOT_DIR}/LLaMA-Factory/output/Initial-Reasoning-0.6B-4096-2048}"
-FINAL_MODEL="${FINAL_MODEL:-${ROOT_DIR}/LLaMA-Factory/output/Variational-Reasoning-0.6B-GML-4096-2048}"
+INITIAL_MODEL="${INITIAL_MODEL:-${ROOT_DIR}/LLaMA-Factory/output/Initial-Reasoning-0.6B-4096}"
+FINAL_MODEL="${FINAL_MODEL:-${ROOT_DIR}/LLaMA-Factory/output/Variational-Reasoning-0.6B-GML-4096}"
 
 RESULT_BASE="${RESULT_BASE:-${ROOT_DIR}/SkyThought/variational_reasoning/eval/results_compare_0.6b}"
 BENCHMARK_SET="${BENCHMARK_SET:-core}"
@@ -189,8 +189,8 @@ print_config
 for task in "${TASKS[@]}"; do
   n="$(task_n "${task}")"
   run_eval "base_qwen3_0.6b" "${BASE_MODEL}" "qwen_cot" "" "${task}" "${n}"
-  run_eval "initial_reasoning_0.6b_4096_2048" "${INITIAL_MODEL}" "skythought" "${REASONING_ASSISTANT_PREFILL}" "${task}" "${n}"
-  run_eval "final_reasoning_0.6b_gml_4096_2048" "${FINAL_MODEL}" "skythought" "${REASONING_ASSISTANT_PREFILL}" "${task}" "${n}"
+  run_eval "initial_reasoning_0.6b_4096" "${INITIAL_MODEL}" "skythought" "${REASONING_ASSISTANT_PREFILL}" "${task}" "${n}"
+  run_eval "final_reasoning_0.6b_gml_4096" "${FINAL_MODEL}" "skythought" "${REASONING_ASSISTANT_PREFILL}" "${task}" "${n}"
 done
 
 echo

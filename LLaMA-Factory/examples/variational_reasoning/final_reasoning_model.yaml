@@ -15,7 +15,7 @@ dataset: Variational-Posterior-0.6B-GML-mix
 # changed to: /home/linzhe/variational-reasoning/datasets
 dataset_dir: /home/linzhe/variational-reasoning/datasets
 template: empty
-cutoff_len: 2048
+cutoff_len: 4096
 overwrite_cache: true
 preprocessing_num_workers: 16
 # Recompute this after building the local GML mix dataset.

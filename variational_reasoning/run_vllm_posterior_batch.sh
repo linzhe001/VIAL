@@ -65,7 +65,7 @@ if [[ -n "${POSTERIOR_SAMPLE_GPU_MEMORY_UTILIZATION}" ]]; then
 fi
 
 if [[ "${POSTERIOR_SAMPLE_BACKEND}" == "transformers" ]]; then
-  effective_max_tokens="${POSTERIOR_SAMPLE_MAX_TOKENS:-2048}"
+  effective_max_tokens="${POSTERIOR_SAMPLE_MAX_TOKENS:-4096}"
   effective_batch_size="${POSTERIOR_SAMPLE_BATCH_SIZE:-4}"
   seed_count="$(count_words "${SEEDS}")"
   printf '[info] posterior_sample backend=%s seeds=%s batch_size=%s max_tokens=%s\n' \

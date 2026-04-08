@@ -15,7 +15,7 @@ dataset: Bespoke-Stratos-17k-Train-Posterior-PB
 # changed to: /home/linzhe/variational-reasoning/datasets
 dataset_dir: /home/linzhe/variational-reasoning/datasets
 template: empty
-cutoff_len: 2048
+cutoff_len: 4096
 overwrite_cache: true
 preprocessing_num_workers: 16
 packing: false # do not use packing

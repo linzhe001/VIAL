@@ -187,7 +187,7 @@ def parse_args():
         help="Tensor parallel size. Use 0 to auto-detect from visible GPUs.",
     )
     parser.add_argument("--gpu_memory_utilization", type=float, default=0.90, help="vLLM GPU memory utilization.")
-    parser.add_argument("--max_tokens", type=int, default=2048, help="Maximum number of tokens to generate.")
+    parser.add_argument("--max_tokens", type=int, default=4096, help="Maximum number of tokens to generate.")
     parser.add_argument("--max_samples", type=int, default=None, help="Optional cap for a smoke test.")
     parser.add_argument("--batch_size", type=int, default=4, help="Batch size for the transformers backend.")
     parser.add_argument(

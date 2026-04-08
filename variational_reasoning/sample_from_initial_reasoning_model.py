@@ -192,7 +192,7 @@ def parse_args():
     )
     args_parser.add_argument("--gpu_memory_utilization", type=float, default=0.90, help="vLLM GPU memory utilization.")
     args_parser.add_argument("--sampling_n", type=int, default=8, help="Number of continuations sampled for each prompt.")
-    args_parser.add_argument("--max_tokens", type=int, default=2048, help="Maximum number of tokens to generate.")
+    args_parser.add_argument("--max_tokens", type=int, default=4096, help="Maximum number of tokens to generate.")
     args_parser.add_argument("--max_samples", type=int, default=None, help="Optional cap for a smoke test.")
     args_parser.add_argument("--batch_size", type=int, default=4, help="Batch size for the transformers backend.")
     args_parser.add_argument(

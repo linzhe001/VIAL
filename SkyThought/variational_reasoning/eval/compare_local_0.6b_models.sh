@@ -11,8 +11,8 @@ if [[ ! -x "${SKYTHOUGHT_BIN}" ]]; then
 fi
 
 QWEN_BASE_MODEL="${QWEN_BASE_MODEL:-${ROOT_DIR}/models/Qwen3-0.6B-Base}"
-INITIAL_MODEL="${INITIAL_MODEL:-${ROOT_DIR}/LLaMA-Factory/output/Initial-Reasoning-0.6B-4096-2048}"
-FINAL_MODEL="${FINAL_MODEL:-${ROOT_DIR}/LLaMA-Factory/output/Variational-Reasoning-0.6B-GML-4096-2048}"
+INITIAL_MODEL="${INITIAL_MODEL:-${ROOT_DIR}/LLaMA-Factory/output/Initial-Reasoning-0.6B-4096}"
+FINAL_MODEL="${FINAL_MODEL:-${ROOT_DIR}/LLaMA-Factory/output/Variational-Reasoning-0.6B-GML-4096}"
 
 for model_path in "${QWEN_BASE_MODEL}" "${INITIAL_MODEL}" "${FINAL_MODEL}"; do
   if [[ ! -d "${model_path}" ]]; then

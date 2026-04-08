@@ -10,12 +10,12 @@ finetuning_type: full
 deepspeed: examples/deepspeed/ds_z2_config.json  
 
 ### dataset
-dataset: Bespoke-Stratos-17k-Reasoning
+dataset: Bespoke-Stratos-17k-Reasoning-4096
 # original: not set, which falls back to LLaMA-Factory's default dataset_dir
 # changed to: /home/linzhe/variational-reasoning/datasets
 dataset_dir: /home/linzhe/variational-reasoning/datasets
 template: empty
-cutoff_len: 2048
+cutoff_len: 4096
 overwrite_cache: true
 preprocessing_num_workers: 16
 
