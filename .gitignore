@@ -1,4 +1,6 @@
 .cache/
+.codex
+.codex/
 .conda/
 .miniforge3/
 .pytest_cache/
@@ -6,3 +8,9 @@
 .vscode/
 __pycache__/
 *.pyc
+
+# Local experiment outputs and downloaded assets.
+artifacts/
+datasets/
+logs/
+models/
