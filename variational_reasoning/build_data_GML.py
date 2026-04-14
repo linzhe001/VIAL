@@ -88,7 +88,7 @@ args_parser.add_argument('--posterior_name', type=str, default=DEFAULT_POSTERIOR
 args_parser.add_argument('--artifacts_root', type=str, default=str(DEFAULT_ARTIFACT_ROOT), help='Root directory containing posterior samples and local logprob datasets.')
 args_parser.add_argument('--bespoke_dataset_path', type=str, default=DEFAULT_BESPOKE_DATASET_PATH, help='Local Bespoke-Stratos-17k-Reformatted dataset directory.')
 args_parser.add_argument('--bespoke_dataset_name', type=str, default=None, help='Optional Hugging Face dataset name for Bespoke-Stratos-17k-Reformatted.')
-args_parser.add_argument('--num_splits', type=int, default=8, help='Number of posterior sample splits to merge.')
+args_parser.add_argument('--num_splits', type=int, default=4, help='Number of posterior sample splits to merge.')
 args_parser.add_argument('--split_ids', type=str, default=None, help='Explicit split ids to merge, for example "0 1 7". Overrides --num_splits when provided.')
 args_parser.add_argument('--max_samples', type=int, default=None, help='Optional cap for a smoke test.')
 args_parser.add_argument('--output_dir', type=str, default=None, help='Local output directory. Defaults to datasets/<posterior_name>-GML-mix.')

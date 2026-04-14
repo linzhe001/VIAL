@@ -8,8 +8,8 @@ authors = [
 requires-python = ">=3.9,<3.13"
 dependencies = [
     # original: vllm==0.7.0
-    # changed to: vllm>=0.19.0 so fresh installs stay on a modern Qwen3-capable stack
-    "vllm>=0.19.0",
+    # changed to: vllm>=0.8.4,<1 so local Qwen3 installs stay on the repository's tested vLLM line
+    "vllm>=0.8.4,<1",
     "word2number",
     "scipy",
     "datasets<4.0.0",

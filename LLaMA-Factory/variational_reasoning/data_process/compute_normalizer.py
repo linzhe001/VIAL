@@ -41,16 +41,22 @@ def main():
                         help='Local dataset directory. If provided, this takes precedence over --dataset_name.')
     parser.add_argument('--base_model_name', type=str, default="Qwen/Qwen3-4B-Base",
                         help='Name of the base model to use for tokenization')
+    parser.add_argument('--cutoff_len', type=int, default=16384,
+                        help='Cutoff length used to match the training-time truncation policy.')
+    parser.add_argument('--max_samples', type=int, default=None,
+                        help='Optional cap on the number of samples to process.')
     
     args = parser.parse_args()
 
     # Load dataset
     ds = load_dataset_split(args.dataset_path, args.dataset_name)
+    if args.max_samples is not None:
+        ds = ds.select(range(min(args.max_samples, len(ds))))
 
     # Initialize tokenizer
     tokenizer = AutoTokenizer.from_pretrained(args.base_model_name)
 
-    cutoff_len = 16384
+    cutoff_len = args.cutoff_len
 
     all_response_token_len = []
     for sample in tqdm(ds):
@@ -64,6 +70,8 @@ def main():
         all_response_token_len.append(response_len)
 
     print(args.dataset_path or args.dataset_name)
+    if args.max_samples is not None:
+        print(f'max samples: {len(ds)}')
     print(f'cutoff len: {cutoff_len}')
     print(f'constant loss normalizer: {np.mean(all_response_token_len)}')
 

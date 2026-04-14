@@ -4,9 +4,11 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SCRIPT_PATH="${ROOT_DIR}/variational_reasoning/sample_from_variational_posterior.py"
-POSTERIOR_MODEL="${POSTERIOR_MODEL:-${ROOT_DIR}/LLaMA-Factory/output/Variational-Posterior-0.6B}"
-SEEDS="${SEEDS:-0 1 2 3 4 5 6 7}"
-ARTIFACT_ROOT="${ARTIFACT_ROOT:-${ROOT_DIR}/artifacts/variational_reasoning}"
+AUTODL_OUTPUT_ROOT="${AUTODL_OUTPUT_ROOT:-/root/autodl-fs/output}"
+RUNTIME_CACHE_ROOT="${RUNTIME_CACHE_ROOT:-${AUTODL_OUTPUT_ROOT}/.cache}"
+POSTERIOR_MODEL="${POSTERIOR_MODEL:-${AUTODL_OUTPUT_ROOT}/Variational-Posterior-0.6B}"
+SEEDS="${SEEDS:-0 1 2 3}"
+ARTIFACT_ROOT="${ARTIFACT_ROOT:-${AUTODL_OUTPUT_ROOT}/artifacts/variational_reasoning}"
 POSTERIOR_SAMPLE_BACKEND="${POSTERIOR_SAMPLE_BACKEND:-auto}"
 TENSOR_PARALLEL_SIZE="${TENSOR_PARALLEL_SIZE:-1}"
 POSTERIOR_SAMPLE_MAX_TOKENS="${POSTERIOR_SAMPLE_MAX_TOKENS:-}"
@@ -19,13 +21,21 @@ resolve_skythought_python() {
     return
   fi
 
-  local candidate="${ROOT_DIR}/.miniforge3/envs/skythought_latest/bin/python"
-  if [[ -x "${candidate}" ]]; then
-    printf '%s\n' "${candidate}"
-    return
-  fi
+  local candidates=(
+    "${ROOT_DIR}/.miniforge3/envs/skythought_latest/bin/python"
+    "${ROOT_DIR}/.miniforge3/envs/skythought/bin/python"
+    "/root/miniconda3/envs/skythought_latest/bin/python"
+    "/root/miniconda3/envs/skythought/bin/python"
+  )
+  local candidate
+  for candidate in "${candidates[@]}"; do
+    if [[ -x "${candidate}" ]]; then
+      printf '%s\n' "${candidate}"
+      return
+    fi
+  done
 
-  echo "Missing SkyThought latest python. Set SKYTHOUGHT_PYTHON or create .miniforge3/envs/skythought_latest." >&2
+  echo "Missing SkyThought python. Set SKYTHOUGHT_PYTHON or install skythought in /root/miniconda3/envs/skythought." >&2
   exit 1
 }
 
@@ -45,13 +55,16 @@ count_words() {
 
 PYTHON_BIN="$(resolve_skythought_python)"
 
-export XDG_CACHE_HOME="${XDG_CACHE_HOME:-${ROOT_DIR}/.cache}"
-export HF_HOME="${HF_HOME:-${ROOT_DIR}/.cache/huggingface}"
+export XDG_CACHE_HOME="${XDG_CACHE_HOME:-${RUNTIME_CACHE_ROOT}}"
+export HF_HOME="${HF_HOME:-${RUNTIME_CACHE_ROOT}/huggingface}"
+export HF_DATASETS_CACHE="${HF_DATASETS_CACHE:-${HF_HOME}/datasets}"
 export HUGGINGFACE_HUB_CACHE="${HUGGINGFACE_HUB_CACHE:-${HF_HOME}/hub}"
 export TRANSFORMERS_CACHE="${TRANSFORMERS_CACHE:-${HF_HOME}/transformers}"
+export MPLCONFIGDIR="${MPLCONFIGDIR:-${RUNTIME_CACHE_ROOT}/matplotlib}"
+export TORCH_EXTENSIONS_DIR="${TORCH_EXTENSIONS_DIR:-${RUNTIME_CACHE_ROOT}/torch_extensions}"
+export TRITON_CACHE_DIR="${TRITON_CACHE_DIR:-${RUNTIME_CACHE_ROOT}/triton}"
 
-mkdir -p "${ROOT_DIR}/artifacts/variational_reasoning"
-mkdir -p "${ARTIFACT_ROOT}"
+mkdir -p "${RUNTIME_CACHE_ROOT}" "${ARTIFACT_ROOT}" "${TORCH_EXTENSIONS_DIR}" "${TRITON_CACHE_DIR}"
 
 sample_args=()
 if [[ -n "${POSTERIOR_SAMPLE_MAX_TOKENS}" ]]; then

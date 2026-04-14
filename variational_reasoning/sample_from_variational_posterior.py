@@ -121,7 +121,7 @@ def generate_with_transformers(prompts, args):
     torch_dtype = torch.bfloat16 if device == "cuda" else torch.float32
     model = AutoModelForCausalLM.from_pretrained(
         model_name_or_path,
-        dtype=torch_dtype,
+        torch_dtype=torch_dtype,
         trust_remote_code=True,
     ).to(device)
     model.eval()

@@ -1,4 +1,5 @@
 import argparse
+import os
 from pathlib import Path
 
 import torch
@@ -51,7 +52,7 @@ def resolve_model_name_or_path(model_name_or_path: str) -> str:
     return model_name_or_path
     
 
-deepspeed.init_distributed()
+deepspeed.init_distributed(dist_backend=os.environ.get("DEEPSPEED_DIST_BACKEND") or None)
 
 args_parser = argparse.ArgumentParser()
 args_parser.add_argument('--split_idx', type=int, required=True, help='Index of the split to process')

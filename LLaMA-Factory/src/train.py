@@ -12,15 +12,41 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import os
+
 from llamafactory.train.tuner import run_exp
 
 
+def maybe_init_single_gpu_deepspeed_gloo():
+    if os.environ.get("SINGLE_GPU_DEEPSPEED_GLOO") != "1":
+        return
+
+    os.environ.setdefault("MASTER_ADDR", "127.0.0.1")
+    os.environ.setdefault("MASTER_PORT", "29500")
+    os.environ.setdefault("RANK", "0")
+    os.environ.setdefault("WORLD_SIZE", "1")
+    os.environ.setdefault("LOCAL_RANK", "0")
+
+    import torch
+
+    if torch.cuda.is_available():
+        torch.cuda.set_device(int(os.environ.get("LOCAL_RANK", "0")))
+
+    import deepspeed
+    from deepspeed import comm as dist
+
+    if not dist.is_initialized():
+        deepspeed.init_distributed(dist_backend="gloo", auto_mpi_discovery=False)
+
+
 def main():
+    maybe_init_single_gpu_deepspeed_gloo()
     run_exp()
 
 
 def _mp_fn(index):
     # For xla_spawn (TPUs)
+    maybe_init_single_gpu_deepspeed_gloo()
     run_exp()
 
 
