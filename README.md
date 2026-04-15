@@ -1,254 +1,164 @@
-# Variational Reasoning for Language Models
+# VIAL
 
-This is the official repository for the paper [Variational Reasoning for Language Models](https://arxiv.org/pdf/2509.22637).
+本仓库当前主要围绕 BreaKHis 病理图像数据集、Qwen3-VL、多环境训练/采样配置，以及 variational reasoning 流程改造进行开发和记录。
 
-The repository currently includes data processing, training pipelines, and an evaluation suite. It's initialized from [LLaMA-Factory](https://github.com/hiyouga/LLaMA-Factory) and [SkyThought](https://github.com/NovaSky-AI/SkyThought).
+## 文档说明
 
-## Models and Datasets
+`docs/` 目录中的文档主要分为数据集、医学知识、提示词设计、环境配置和运行流程分析几类：
 
-| Final Reasoning Model $\pi_\theta$ | Backbone | Initial Reasoning Model $\pi_{\theta_0}$ | Variational Posterior $q_\phi$ | Final Training Dataset |
-|:---------|:-----|:----|:------|:------|
-| [🤗Variational-Reasoning-4B-Acc](https://huggingface.co/zhouxiangxin/Variational-Reasoning-4B-Acc) | Qwen3-4B-Base | [🤗Initial-Reasoning-4B](https://huggingface.co/zhouxiangxin/Initial-Reasoning-4B) | [🤗Variational-Posterior-PB-4B](https://huggingface.co/zhouxiangxin/Variational-Posterior-PB-4B) | [🤗Variational-Posterior-4B-Acc-mix](https://huggingface.co/datasets/zhouxiangxin/Variational-Posterior-4B-Acc-mix) |
-| [🤗Variational-Reasoning-4B-GML](https://huggingface.co/zhouxiangxin/Variational-Reasoning-4B-GML) | Qwen3-4B-Base | [🤗Initial-Reasoning-4B](https://huggingface.co/zhouxiangxin/Initial-Reasoning-4B) | [🤗Variational-Posterior-PB-4B](https://huggingface.co/zhouxiangxin/Variational-Posterior-PB-4B) | [🤗Variational-Posterior-4B-GML-mix](https://huggingface.co/datasets/zhouxiangxin/Variational-Posterior-4B-GML-mix) |
-| [🤗Variational-Reasoning-8B-Acc](https://huggingface.co/zhouxiangxin/Variational-Reasoning-8B-Acc) | Qwen3-8B-Base | [🤗Initial-Reasoning-8B](https://huggingface.co/zhouxiangxin/Initial-Reasoning-8B) | [🤗Variational-Posterior-PB-8B](https://huggingface.co/zhouxiangxin/Variational-Posterior-PB-8B) | [🤗Variational-Posterior-8B-Acc-mix](https://huggingface.co/datasets/zhouxiangxin/Variational-Posterior-8B-Acc-mix) |
-| [🤗Variational-Reasoning-8B-GML](https://huggingface.co/zhouxiangxin/Variational-Reasoning-8B-GML) | Qwen3-8B-Base | [🤗Initial-Reasoning-8B](https://huggingface.co/zhouxiangxin/Initial-Reasoning-8B) | [🤗Variational-Posterior-PB-8B](https://huggingface.co/zhouxiangxin/Variational-Posterior-PB-8B) | [🤗Variational-Posterior-8B-GML-mix](https://huggingface.co/datasets/zhouxiangxin/Variational-Posterior-8B-GML-mix) |
-| [🤗Variational-Reasoning-PA-7B-Acc](https://huggingface.co/zhouxiangxin/Variational-Reasoning-PA-7B-Acc) | Qwen2.5-7B-Instruct | [🤗Initial-Reasoning-7B](https://huggingface.co/zhouxiangxin/Initial-Reasoning-7B) | [🤗Variational-Posterior-PA-7B](https://huggingface.co/zhouxiangxin/Variational-Posterior-PA-7B) | [🤗Variational-Posterior-PA-7B-Acc-mix](https://huggingface.co/datasets/zhouxiangxin/Variational-Posterior-PA-7B-Acc-mix) |
-| [🤗Variational-Reasoning-PB-7B-Acc](https://huggingface.co/zhouxiangxin/Variational-Reasoning-PB-7B-Acc) | Qwen2.5-7B-Instruct | [🤗Initial-Reasoning-7B](https://huggingface.co/zhouxiangxin/Initial-Reasoning-7B) | [🤗Variational-Posterior-PB-7B](https://huggingface.co/zhouxiangxin/Variational-Posterior-PB-7B) | [🤗Variational-Posterior-PB-7B-Acc-mix](https://huggingface.co/datasets/zhouxiangxin/Variational-Posterior-PB-7B-Acc-mix) |
-| [🤗Variational-Reasoning-PA-7B-GML](https://huggingface.co/zhouxiangxin/Variational-Reasoning-PA-7B-GML) | Qwen2.5-7B-Instruct | [🤗Initial-Reasoning-7B](https://huggingface.co/zhouxiangxin/Initial-Reasoning-7B) | [🤗Variational-Posterior-PA-7B](https://huggingface.co/zhouxiangxin/Variational-Posterior-PA-7B) | [🤗Variational-Posterior-PA-7B-GML-mix](https://huggingface.co/datasets/zhouxiangxin/Variational-Posterior-PA-7B-GML-mix) |
-| [🤗Variational-Reasoning-PB-7B-GML](https://huggingface.co/zhouxiangxin/Variational-Reasoning-PB-7B-GML) | Qwen2.5-7B-Instruct | [🤗Initial-Reasoning-7B](https://huggingface.co/zhouxiangxin/Initial-Reasoning-7B) | [🤗Variational-Posterior-PB-7B](https://huggingface.co/zhouxiangxin/Variational-Posterior-PB-7B) | [🤗Variational-Posterior-PB-7B-GML-mix](https://huggingface.co/datasets/zhouxiangxin/Variational-Posterior-PB-7B-GML-mix) |
-| [🤗Variational-Reasoning-32B-Acc](https://huggingface.co/zhouxiangxin/Variational-Reasoning-32B-Acc) | Qwen2.5-32B-Instruct | [🤗Initial-Reasoning-32B](https://huggingface.co/zhouxiangxin/Initial-Reasoning-32B) | [🤗Variational-Posterior-PA-32B](https://huggingface.co/zhouxiangxin/Variational-Posterior-PA-32B) | [🤗Variational-Posterior-32B-Acc-mix](https://huggingface.co/datasets/zhouxiangxin/Variational-Posterior-32B-Acc-mix) |
-| [🤗Variational-Reasoning-32B-GML](https://huggingface.co/zhouxiangxin/Variational-Reasoning-32B-GML) | Qwen2.5-32B-Instruct | [🤗Initial-Reasoning-32B](https://huggingface.co/zhouxiangxin/Initial-Reasoning-32B) | [🤗Variational-Posterior-PA-32B](https://huggingface.co/zhouxiangxin/Variational-Posterior-PA-32B) | [🤗Variational-Posterior-32B-GML-mix](https://huggingface.co/datasets/zhouxiangxin/Variational-Posterior-32B-GML-mix) |
+- `docs/breakhis_dataset_analysis.md`：BreaKHis 数据集详细解析，包含本地数据统计、目录结构、标签层级、patient/slide 级切分建议、数据泄漏风险和工程开发建议。
+- `docs/medical_pro.md`：乳腺肿瘤病理分类的医学背景说明，介绍良恶性边界、BreaKHis 中各病理子类的形态学特征，以及面向计算病理任务的诊断思路。
+- `docs/prompt.md`：Qwen3-VL/BreaKHis 任务的提示词构建笔记，记录 variational posterior、策略模型、输出格式和医学化 prompt 重构方向。
+- `docs/qwen3_vl_env_mapping.md`：当前 Qwen3-VL 流程的环境分工说明，明确 vLLM 采样环境和 LLaMA-Factory 训练/logp/GML 环境的用途。
+- `docs/qwen3_vl_env_rebuild_from_scratch.md`：从零重建 AutoDL 上 Qwen3-VL 工作环境的步骤，包含环境路径、关键包版本、验证命令和 smoke test 命令。
+- `docs/qwen3_vl_path_configuration.md`：说明如何修改 smoke 和 full-train 两个入口脚本中的数据路径、模型路径和输出路径。
+- `docs/run_breakhis_single_sample_smoke_autodl_analysis.md`：单样本 smoke 脚本的详细说明，解释它如何创建 1-sample 数据集，并执行 posterior sampling、logp scoring 和 GML 构建。
+- `docs/variational_reasoning_gml_4096_autodl_analysis.md`：原 0.6B GML 4096 AutoDL 流程分析，并说明将文本推理流程改造成 BreakHis/VLM 工作流时需要关注的耦合点和修改范围。
 
-## 📦 Dependencies
+## 当前工作环境
 
-This work uses two separate environments for training and evaluation.  
-You can install them as follows:
+当前工作目录：
 
-```bash
-# Environment for training with LLaMA-Factory
-conda create -n llama_factory python=3.10 -y
-conda activate llama_factory
-cd LLaMA-Factory
-pip install -e ".[torch,metrics,deepspeed]" --no-build-isolation
-pip install wandb
-conda deactivate
-
-# Environment for evaluation and verification with SkyThought
-conda create -n skythought python=3.10 -y
-conda activate skythought
-pip install torch==2.5.1 torchvision==0.20.1 torchaudio==2.5.1 \
-  --index-url https://download.pytorch.org/whl/cu121 \
-  --extra-index-url https://pypi.org/simple
-cd SkyThought
-pip install -e .
-cd ..
-pip install timeout-decorator==0.5.0
-conda deactivate
+```text
+/root/VIAL
 ```
 
-If you bootstrap a repo-local Miniforge or micromamba setup, you can run `source ./activate_envs.sh` before `micromamba activate llama_factory` or `micromamba activate skythought`.
+当前 shell 默认 Python 常见解析路径：
 
-The root-level sampling scripts under `variational_reasoning/` that import `vllm` can be run from the `skythought` environment to avoid forcing the LLaMA-Factory training environment onto a newer PyTorch stack.
-
-## 🔎 Evaluation
-
-You can directly evaluate the provided final reasoning models $\pi_\theta$.
-
-Please refer to `SkyThought/variational_reasoning/eval/eval.sh`.
-
-Notes:
-- SkyThought requires `vllm==0.7.0` by default. For Qwen3-based models, please upgrade to `vllm==0.8.4`.
-
-- For 32B models, set `tensor_parallel_size=4`.
-
-
-## 🚀 Training
-
-We provide scripts to reproduce experiments.
-
-For example, training with **Qwen3-4B-Base** is included; other experiments can be reproduced by changing the model and dataset path.
-
-For the repo-local Qwen3-0.6B setup in this workspace, use the formal output directories under `LLaMA-Factory/output/`:
-
-- `Initial-Reasoning-0.6B`
-- `Variational-Posterior-0.6B`
-- `Variational-Reasoning-0.6B-GML`
-
-The `_smoke_*` and `_validate_*` directories are only sanity-check runs and should not be used as the default training checkpoints.
-
-### Local 0.6B workflow (recommended)
-
-This is the shortest fully local path currently wired in the repo. It uses the GML estimator for the final dataset because the accuracy-based path still depends on verification code and datasets that are not fully mirrored in this workspace.
-
-Steps 4 and 6 need `Bespoke-Stratos-17k-Reformatted`. If `datasets/Bespoke-Stratos-17k-Reformatted/data/` is missing locally, pass `--bespoke_dataset_name zhouxiangxin/Bespoke-Stratos-17k-Reformatted` to the corresponding command.
-
-If you want a single entrypoint for the whole local GML pipeline, use:
-
-```bash
-bash variational_reasoning/run-local-0.6b-gml-pipeline.sh
+```text
+/root/miniconda3/bin/python
 ```
 
-Useful environment overrides:
+这个默认 Python 不代表已经处于 BreaKHis `Qwen3-VL` 流程所需环境中。运行当前流程时应显式使用下面两套环境。
 
-- `TRAIN_DEEPSPEED_CONFIG=examples/deepspeed/ds_z3_offload_config.json`
-- `SEEDS="0 1 2 3 4 5 6 7"`
-- `RUN_FINAL_TRAIN=0` to stop after building the GML dataset
-- `FORCE_TRAIN=1` to rerun training stages even if model outputs already exist
+## 推荐环境
 
-1. Train the initial reasoning model:
+### vLLM 采样环境
 
-```bash
-bash LLaMA-Factory/variational_reasoning/train/train_initial_reasoning_model/launch-local-0.6b.sh
+路径：
+
+```text
+/autodl-fs/data/envs/verl
 ```
 
-2. Train the variational posterior:
+主要解释器：
 
-```bash
-bash LLaMA-Factory/variational_reasoning/train/train_variational_posterior/launch-local-0.6b.sh
+```text
+/autodl-fs/data/envs/verl/bin/python
 ```
 
-3. Sample 8 posterior splits with seeds `0..7`:
+用于：
 
-```bash
-bash variational_reasoning/run_vllm_posterior_batch.sh
+- posterior sampling
+- `variational_reasoning/run_vllm_posterior_batch.sh`
+- `variational_reasoning/sample_from_variational_posterior.py`
+
+当前状态：
+
+- `vllm==0.11.0`
+
+### LLaMA-Factory 训练环境
+
+路径：
+
+```text
+/autodl-fs/data/envs/llama_factory_qwen3vl
 ```
 
-4. Score the sampled posterior thoughts with the initial reasoning model:
+主要命令：
 
-```bash
-bash variational_reasoning/launch-local-0.6b-estimate-initial-logp.sh \
-  --bespoke_dataset_name zhouxiangxin/Bespoke-Stratos-17k-Reformatted
+```text
+/autodl-fs/data/envs/llama_factory_qwen3vl/bin/python
+/autodl-fs/data/envs/llama_factory_qwen3vl/bin/torchrun
+/autodl-fs/data/envs/llama_factory_qwen3vl/bin/deepspeed
 ```
 
-5. Score the sampled posterior thoughts with the posterior model itself:
+用于：
 
-```bash
-bash variational_reasoning/launch-local-0.6b-estimate-posterior-logp.sh
+- posterior training
+- initial logp scoring
+- posterior logp scoring
+- GML building
+- final training
+
+当前状态：
+
+- `llamafactory==0.9.4.dev0`
+- `transformers==4.57.6`
+- `tokenizers==0.22.2`
+- `torch==2.7.0`
+- `deepspeed==0.16.9`
+- 支持 `qwen3_vl`
+
+## 旧环境说明
+
+以下环境仍然存在，但不应作为当前 `Qwen3-VL` BreaKHis 流程的默认环境：
+
+- `base`：`/root/miniconda3`
+- `llama_factory`：`/root/miniconda3/envs/llama_factory`
+- `skythought`：`/root/miniconda3/envs/skythought`
+
+主要原因是旧的 `llama_factory` 环境曾使用 `transformers==4.52.4`，不能识别 `qwen3_vl` 架构。当前流程应使用 `/autodl-fs/data/envs/verl` 和 `/autodl-fs/data/envs/llama_factory_qwen3vl`。
+
+## 数据集路径
+
+主要原始数据路径：
+
+```text
+/autodl-fs/data/BreakHis_data
 ```
 
-6. Build the final GML training dataset locally:
+单样本 smoke 数据集路径：
 
-```bash
-python variational_reasoning/build_data_GML.py \
-  --bespoke_dataset_name zhouxiangxin/Bespoke-Stratos-17k-Reformatted
+```text
+/autodl-fs/data/datasets/breakhis_variational_posterior_smoke_1
 ```
 
-This writes a local parquet dataset to `datasets/Variational-Posterior-0.6B-GML-mix`.
+smoke 数据集用于在正式运行大规模任务前做 1-sample 端到端验证。
 
-7. Recompute the final-stage loss normalizer for the local GML mix:
+## 运行入口
 
-```bash
-cd LLaMA-Factory
-python -m variational_reasoning.data_process.compute_normalizer \
-  --dataset_path /home/linzhe/variational-reasoning/datasets/Variational-Posterior-0.6B-GML-mix \
-  --base_model_name /home/linzhe/variational-reasoning/models/Qwen3-0.6B-Base
-cd ..
-```
+当前 BreaKHis `Qwen3-VL` 工作流主要使用两个入口脚本：
 
-8. Train the final reasoning model, overriding `constant_loss_normalizer` with the value printed in step 7:
+- `variational_reasoning/run-breakhis-single-sample-smoke-autodl.sh`：单样本 smoke 验证入口。
+- `variational_reasoning/run-breakhis-full-train-autodl.sh`：完整训练流程入口。
+
+这两个脚本默认对齐到以下环境变量：
 
 ```bash
-bash LLaMA-Factory/variational_reasoning/train/train_final_reasoning_model/launch-local-0.6b.sh \
-  constant_loss_normalizer=<value_from_step_7>
+LLAMA_FACTORY_PYTHON=/autodl-fs/data/envs/llama_factory_qwen3vl/bin/python
+LLAMA_FACTORY_TORCHRUN=/autodl-fs/data/envs/llama_factory_qwen3vl/bin/torchrun
+LLAMA_FACTORY_DEEPSPEED=/autodl-fs/data/envs/llama_factory_qwen3vl/bin/deepspeed
+SKYTHOUGHT_PYTHON=/autodl-fs/data/envs/verl/bin/python
 ```
 
-If you want DeepSpeed offload for steps 1, 2, or 8, pass a CLI override such as:
+含义：
+
+- `vllm` 采样通过 `verl` 环境执行。
+- 训练、logp scoring、GML 构建和最终训练通过 `llama_factory_qwen3vl` 环境执行。
+
+## 使用建议
+
+正式训练前，建议先运行单样本 smoke 流程：
 
 ```bash
-deepspeed=examples/deepspeed/ds_z3_offload_config.json
+bash variational_reasoning/run-breakhis-single-sample-smoke-autodl.sh
 ```
 
-All training scripts assume 2 nodes (2 x 8 H100 GPUs). If using a different number of nodes, adjust `gradient_accumulation_steps` in `LLaMA-Factory/examples/variational_reasoning/*.yaml` accordingly to keep the effective batch size constant.
+该脚本会创建 1-sample smoke 数据集，并执行 posterior sampling -> initial logp -> posterior logp -> build GML 的最小链路。
 
-For some training steps (e.g., 1/2/9 below), you must precompute the value `constant_loss_normalizer` used in `LLaMA-Factory/examples/variational_reasoning/*.yaml`:
+完整流程入口为：
 
 ```bash
-cd LLaMA-Factory
-python -m variational_reasoning.data_process.compute_normalizer \
-  --dataset_name ${dataset_name} \
-  --base_model_name ${base_model_name}
-cd ..
+bash variational_reasoning/run-breakhis-full-train-autodl.sh
 ```
 
-### 1. Train the initial reasoning model $\pi_{\theta_0}$
-
-Please refer to `LLaMA-Factory/variational_reasoning/train/train_initial_reasoning_model`.
-
-### 2. Train the variational posterior $q_\phi$
-
-Please refer to `LLaMA-Factory/variational_reasoning/train/train_variational_posterior`.
-
-### 3. Sample from the variational posterior $q_\phi$
-
-Run **8 times** with **seeds 0–7**:
-```bash
-python variational_reasoning/sample_from_variational_posterior.py
-  --prompt_template B \
-  --model_name "zhouxiangxin/Variational-Posterior-PB-4B" \
-  --seed ${seed}
-```
-
-### 4. Estimate log likelihood using the initial reasoning model $\pi_{\theta_0}$
-
-Run **8 times** with **split_idx=0–7**: 
-
-```bash
-deepspeed --num_gpus 8 --master_port=`bash get_free_port.sh` \
-  variational_reasoning/estimate_logp_initial_reasoning_model.py \
-  --posterior_name "zhouxiangxin/Variational-Posterior-PB-4B" \
-  --initial_reasoning_model "zhouxiangxin/Initial-Reasoning-4B" \
-  --split_idx ${split_idx}
-```
-
-### 5. Estimate log likelihood using the variational posterior $q_\phi$
-
-Run **8 times** with **split_idx=0–7**: 
-
-```bash
-deepspeed --num_gpus 8 --master_port=`bash get_free_port.sh` \
-  variational_reasoning/estimate_logp_variational_posterior.py \
-  --posterior_name "zhouxiangxin/Variational-Posterior-PB-4B" \
-  --split_idx ${split_idx}
-```
-
-### 6. Sample from the initial reasoning model $\pi_{\theta_0}$ (Optional, required by accuracy-based estimator)
-
-Run **8 times** with **split_idx=0–7**: 
-
-```bash
-python variational_reasoning/sample_from_initial_reasoning_model.py \
-  --posterior_name "zhouxiangxin/Variational-Posterior-PB-4B" \
-  --initial_reasoning_model "zhouxiangxin/Initial-Reasoning-4B" \
-  --split_idx ${split_idx}
-```
-
-### 7. Verify (Optional, required by accuracy-based estimator)
-
-Run **8 times** with **dataset_idx=0–7**: 
-
-```bash
-python -m variational_reasoning.verify.verify_parallel --dataset_idx ${dataset_idx}
-```
-
-### 8. Build the dataset for training the final reasoning model $\pi_\theta$
-
-Choose one of the estimators:
-```bash
-# option: use an estimator of \pi(Y|x,z) based on geometric mean of token likelihood
-python variational_reasoning/build_data_GML.py
-
-# option: use an estimator of \pi(Y|x,z) based on accuracy
-python variational_reasoning/build_data_Acc.py
-```
-
-### 9. Train the final reasoning model $\pi_\theta$
-
-Please refer to `LLaMA-Factory/variational_reasoning/train/train_final_reasoning_model`.
-
+两个入口脚本都将数据路径、输出路径和模型路径集中放在文件顶部，迁移到新机器或新 AutoDL 工作区时优先修改这些变量。
 
 ## 📖 Citation
 
 If you find this code useful, please consider citing our paper:
+
 ```bib
 @article{zhou2025variationalreasoninglanguagemodels,
       title={Variational Reasoning for Language Models}, 
