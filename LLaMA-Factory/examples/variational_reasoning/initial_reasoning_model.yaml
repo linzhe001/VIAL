@@ -1,52 +1,6 @@
-### model
-# original: Qwen/Qwen3-4B-Base
-# changed to: /home/linzhe/variational-reasoning/models/Qwen3-0.6B-Base
-model_name_or_path: /home/linzhe/variational-reasoning/models/Qwen3-0.6B-Base
-
-### method
-stage: sft
-do_train: true
-finetuning_type: full
-deepspeed: examples/deepspeed/ds_z2_config.json  
-
-### dataset
-dataset: Bespoke-Stratos-17k-Reasoning-4096
-# original: not set, which falls back to LLaMA-Factory's default dataset_dir
-# changed to: /home/linzhe/variational-reasoning/datasets
-dataset_dir: /home/linzhe/variational-reasoning/datasets
-template: empty
-cutoff_len: 4096
-overwrite_cache: true
-preprocessing_num_workers: 16
-
-constant_loss_normalizer: 4877.09
-
-### output
-# original: output/Initial-Reasoning-4B
-# changed to: output/Initial-Reasoning-0.6B
-output_dir: output/Initial-Reasoning-0.6B
-logging_steps: 1
-save_steps: 1000
-plot_loss: true
-
-### train
-per_device_train_batch_size: 1
-gradient_accumulation_steps: 6
-learning_rate: 1.0e-5
-num_train_epochs: 3.0
-weight_decay: 0
-lr_scheduler_type: cosine
-optim: adamw_torch
-adam_beta1: 0.9
-adam_beta2: 0.999
-adam_epsilon: 1.0e-8
-# max_grad_norm: 1.0
-
-warmup_ratio: 0.1
-bf16: true
-ddp_timeout: 180000000
-
-report_to: wandb
-# original: Initial-Reasoning-4B
-# changed to: Initial-Reasoning-0.6B
-run_name: Initial-Reasoning-0.6B
+### deprecated
+### initial distillation is removed for the BreaKHis multimodal pipeline.
+### keep this file only as an explicit stub to avoid accidentally using the old text-only stage.
+model_name_or_path: /root/VIAL/models/Qwen3-VL-2B-Thinking
+template: qwen2_vl
+do_train: false

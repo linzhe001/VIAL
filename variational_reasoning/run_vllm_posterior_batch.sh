@@ -6,111 +6,45 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SCRIPT_PATH="${ROOT_DIR}/variational_reasoning/sample_from_variational_posterior.py"
 AUTODL_OUTPUT_ROOT="${AUTODL_OUTPUT_ROOT:-/root/autodl-fs/output}"
 RUNTIME_CACHE_ROOT="${RUNTIME_CACHE_ROOT:-${AUTODL_OUTPUT_ROOT}/.cache}"
-POSTERIOR_MODEL="${POSTERIOR_MODEL:-${AUTODL_OUTPUT_ROOT}/Variational-Posterior-0.6B}"
+POSTERIOR_MODEL="${POSTERIOR_MODEL:-${ROOT_DIR}/models/Qwen3-VL-2B-Thinking}"
+POSTERIOR_SAMPLE_DATASET_PATH="${POSTERIOR_SAMPLE_DATASET_PATH:-${ROOT_DIR}/datasets/breakhis_variational_posterior}"
 SEEDS="${SEEDS:-0 1 2 3}"
 ARTIFACT_ROOT="${ARTIFACT_ROOT:-${AUTODL_OUTPUT_ROOT}/artifacts/variational_reasoning}"
-POSTERIOR_SAMPLE_BACKEND="${POSTERIOR_SAMPLE_BACKEND:-auto}"
 TENSOR_PARALLEL_SIZE="${TENSOR_PARALLEL_SIZE:-1}"
-POSTERIOR_SAMPLE_MAX_TOKENS="${POSTERIOR_SAMPLE_MAX_TOKENS:-}"
-POSTERIOR_SAMPLE_BATCH_SIZE="${POSTERIOR_SAMPLE_BATCH_SIZE:-}"
-POSTERIOR_SAMPLE_GPU_MEMORY_UTILIZATION="${POSTERIOR_SAMPLE_GPU_MEMORY_UTILIZATION:-}"
-
-resolve_skythought_python() {
-  if [[ -n "${SKYTHOUGHT_PYTHON:-}" ]]; then
-    printf '%s\n' "${SKYTHOUGHT_PYTHON}"
-    return
-  fi
-
-  local candidates=(
-    "${ROOT_DIR}/.miniforge3/envs/skythought_latest/bin/python"
-    "${ROOT_DIR}/.miniforge3/envs/skythought/bin/python"
-    "/root/miniconda3/envs/skythought_latest/bin/python"
-    "/root/miniconda3/envs/skythought/bin/python"
-  )
-  local candidate
-  for candidate in "${candidates[@]}"; do
-    if [[ -x "${candidate}" ]]; then
-      printf '%s\n' "${candidate}"
-      return
-    fi
-  done
-
-  echo "Missing SkyThought python. Set SKYTHOUGHT_PYTHON or install skythought in /root/miniconda3/envs/skythought." >&2
-  exit 1
-}
-
-is_complete_dataset_dir() {
-  local path="$1"
-  [[ -f "${path}/dataset_dict.json" && -f "${path}/train/state.json" ]]
-}
-
-count_words() {
-  local count=0
-  local item
-  for item in $1; do
-    count=$((count + 1))
-  done
-  printf '%s\n' "${count}"
-}
-
-PYTHON_BIN="$(resolve_skythought_python)"
-
-export XDG_CACHE_HOME="${XDG_CACHE_HOME:-${RUNTIME_CACHE_ROOT}}"
-export HF_HOME="${HF_HOME:-${RUNTIME_CACHE_ROOT}/huggingface}"
-export HF_DATASETS_CACHE="${HF_DATASETS_CACHE:-${HF_HOME}/datasets}"
-export HUGGINGFACE_HUB_CACHE="${HUGGINGFACE_HUB_CACHE:-${HF_HOME}/hub}"
-export TRANSFORMERS_CACHE="${TRANSFORMERS_CACHE:-${HF_HOME}/transformers}"
-export MPLCONFIGDIR="${MPLCONFIGDIR:-${RUNTIME_CACHE_ROOT}/matplotlib}"
-export TORCH_EXTENSIONS_DIR="${TORCH_EXTENSIONS_DIR:-${RUNTIME_CACHE_ROOT}/torch_extensions}"
-export TRITON_CACHE_DIR="${TRITON_CACHE_DIR:-${RUNTIME_CACHE_ROOT}/triton}"
-
-mkdir -p "${RUNTIME_CACHE_ROOT}" "${ARTIFACT_ROOT}" "${TORCH_EXTENSIONS_DIR}" "${TRITON_CACHE_DIR}"
-
-sample_args=()
-if [[ -n "${POSTERIOR_SAMPLE_MAX_TOKENS}" ]]; then
-  sample_args+=(--max_tokens "${POSTERIOR_SAMPLE_MAX_TOKENS}")
-fi
-if [[ -n "${POSTERIOR_SAMPLE_BATCH_SIZE}" ]]; then
-  sample_args+=(--batch_size "${POSTERIOR_SAMPLE_BATCH_SIZE}")
-fi
-if [[ -n "${POSTERIOR_SAMPLE_GPU_MEMORY_UTILIZATION}" ]]; then
-  sample_args+=(--gpu_memory_utilization "${POSTERIOR_SAMPLE_GPU_MEMORY_UTILIZATION}")
+POSTERIOR_SAMPLE_MAX_TOKENS="${POSTERIOR_SAMPLE_MAX_TOKENS:-4096}"
+POSTERIOR_SAMPLE_GPU_MEMORY_UTILIZATION="${POSTERIOR_SAMPLE_GPU_MEMORY_UTILIZATION:-0.9}"
+POSTERIOR_SAMPLE_IMAGE_MAX_PIXELS="${POSTERIOR_SAMPLE_IMAGE_MAX_PIXELS:-589824}"
+POSTERIOR_SAMPLE_IMAGE_MIN_PIXELS="${POSTERIOR_SAMPLE_IMAGE_MIN_PIXELS:-1024}"
+POSTERIOR_SAMPLE_ENFORCE_EAGER="${POSTERIOR_SAMPLE_ENFORCE_EAGER:-0}"
+POSTERIOR_SAMPLE_BACKEND="${POSTERIOR_SAMPLE_BACKEND:-vllm}"
+POSTERIOR_SAMPLE_LIMIT_MM_PER_PROMPT="${POSTERIOR_SAMPLE_LIMIT_MM_PER_PROMPT:-}"
+if [[ -z "${POSTERIOR_SAMPLE_LIMIT_MM_PER_PROMPT}" ]]; then
+  POSTERIOR_SAMPLE_LIMIT_MM_PER_PROMPT='{"image": 1}'
 fi
 
 if [[ "${POSTERIOR_SAMPLE_BACKEND}" == "transformers" ]]; then
-  effective_max_tokens="${POSTERIOR_SAMPLE_MAX_TOKENS:-4096}"
-  effective_batch_size="${POSTERIOR_SAMPLE_BATCH_SIZE:-4}"
-  seed_count="$(count_words "${SEEDS}")"
-  printf '[info] posterior_sample backend=%s seeds=%s batch_size=%s max_tokens=%s\n' \
-    "${POSTERIOR_SAMPLE_BACKEND}" "${seed_count}" "${effective_batch_size}" "${effective_max_tokens}"
-  if [[ -z "${POSTERIOR_SAMPLE_MAX_TOKENS}" && "${effective_max_tokens}" -gt 4096 ]]; then
-    echo "[warn] transformers backend is using a large max_tokens setting. This is expensive for large sample counts." >&2
-  fi
-  if [[ "${seed_count}" -gt 1 ]]; then
-    echo "[warn] max_samples applies per seed. Total posterior generations scale with the number of seeds and are run serially." >&2
-  fi
+  PYTHON_BIN="${LLAMA_FACTORY_PYTHON:-/root/miniconda3/envs/llama_factory/bin/python}"
+else
+  PYTHON_BIN="${SKYTHOUGHT_PYTHON:-/root/miniconda3/envs/skythought/bin/python}"
 fi
+mkdir -p "${RUNTIME_CACHE_ROOT}" "${ARTIFACT_ROOT}"
 
 for seed in ${SEEDS}; do
   out_dir="${ARTIFACT_ROOT}/$(basename "${POSTERIOR_MODEL}")-${seed}"
-  if is_complete_dataset_dir "${out_dir}"; then
-    echo "[skip] seed=${seed} output exists: ${out_dir}"
-    continue
-  fi
-  if [[ -e "${out_dir}" ]]; then
-    echo "[error] incomplete output exists for seed=${seed}: ${out_dir}" >&2
-    echo "Remove the directory and rerun the script." >&2
-    exit 1
-  fi
-
   echo "[run] seed=${seed} $(date -Is)"
   "${PYTHON_BIN}" "${SCRIPT_PATH}" \
-    --backend "${POSTERIOR_SAMPLE_BACKEND}" \
     --posterior_name "${POSTERIOR_MODEL}" \
+    --backend "${POSTERIOR_SAMPLE_BACKEND}" \
+    --dataset_path "${POSTERIOR_SAMPLE_DATASET_PATH}" \
     --seed "${seed}" \
     --tensor_parallel_size "${TENSOR_PARALLEL_SIZE}" \
+    --gpu_memory_utilization "${POSTERIOR_SAMPLE_GPU_MEMORY_UTILIZATION}" \
+    --max_tokens "${POSTERIOR_SAMPLE_MAX_TOKENS}" \
+    --image_max_pixels "${POSTERIOR_SAMPLE_IMAGE_MAX_PIXELS}" \
+    --image_min_pixels "${POSTERIOR_SAMPLE_IMAGE_MIN_PIXELS}" \
+    --limit_mm_per_prompt "${POSTERIOR_SAMPLE_LIMIT_MM_PER_PROMPT}" \
     --output_dir "${out_dir}" \
-    "${sample_args[@]}" \
+    $(if [[ "${POSTERIOR_SAMPLE_ENFORCE_EAGER}" == "1" ]]; then printf %s "--enforce_eager"; fi) \
     "$@"
   echo "[done] seed=${seed} $(date -Is)"
 done

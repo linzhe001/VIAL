@@ -1,30 +1,30 @@
 ### model
-# original: Qwen/Qwen3-4B-Base
-# changed to: /home/linzhe/variational-reasoning/models/Qwen3-0.6B-Base
-model_name_or_path: /home/linzhe/variational-reasoning/models/Qwen3-0.6B-Base
+model_name_or_path: /root/VIAL/models/Qwen3-VL-2B-Thinking
+image_max_pixels: 589824
+image_min_pixels: 1024
+trust_remote_code: true
 
 ### method
 stage: sft
 do_train: true
 finetuning_type: full
-deepspeed: examples/deepspeed/ds_z2_config.json 
+deepspeed: examples/deepspeed/ds_z2_config.json
+freeze_vision_tower: false
+freeze_multi_modal_projector: false
 
 ### dataset
-dataset: Bespoke-Stratos-17k-Train-Posterior-PB
-# original: not set, which falls back to LLaMA-Factory's default dataset_dir
-# changed to: /home/linzhe/variational-reasoning/datasets
-dataset_dir: /home/linzhe/variational-reasoning/datasets
-template: empty
+dataset: breakhis_variational_posterior
+dataset_dir: /root/VIAL/datasets
+template: qwen2_vl
 cutoff_len: 4096
 overwrite_cache: true
 preprocessing_num_workers: 16
-packing: false # do not use packing
-constant_loss_normalizer: 4439.07
+dataloader_num_workers: 4
+packing: false
+remove_unused_columns: false
 
 ### output
-# original: output/Variational-Posterior-4B
-# changed to: output/Variational-Posterior-0.6B
-output_dir: output/Variational-Posterior-0.6B
+output_dir: output/Variational-Posterior-Qwen3-VL-2B
 logging_steps: 1
 save_steps: 1000
 plot_loss: true
@@ -33,7 +33,7 @@ plot_loss: true
 per_device_train_batch_size: 1
 gradient_accumulation_steps: 1
 learning_rate: 1.0e-5
-num_train_epochs: 10.0 
+num_train_epochs: 10.0
 weight_decay: 1.0e-4
 lr_scheduler_type: cosine
 optim: adamw_torch
@@ -41,12 +41,8 @@ adam_beta1: 0.9
 adam_beta2: 0.95
 adam_epsilon: 1.0e-8
 max_grad_norm: 1.0
-
 warmup_ratio: 0.05
 bf16: true
 ddp_timeout: 180000000
-
 report_to: wandb
-# original: Variational-Posterior-4B
-# changed to: Variational-Posterior-0.6B
-run_name: Variational-Posterior-0.6B
+run_name: Variational-Posterior-Qwen3-VL-2B

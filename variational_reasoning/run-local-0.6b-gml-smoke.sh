@@ -18,5 +18,5 @@ RUN_BUILD_GML="${RUN_BUILD_GML:-1}" \
 RUN_FINAL_TRAIN="${RUN_FINAL_TRAIN:-0}" \
 ARTIFACT_ROOT="${ARTIFACT_ROOT:-${ROOT_DIR}/artifacts/variational_reasoning_smoke}" \
 FINAL_MIX_PATH="${FINAL_MIX_PATH:-${ROOT_DIR}/datasets/_smoke_variational_posterior_0.6b-GML-mix}" \
-POSTERIOR_SAMPLE_BACKEND="${POSTERIOR_SAMPLE_BACKEND:-transformers}" \
+POSTERIOR_SAMPLE_BACKEND="${POSTERIOR_SAMPLE_BACKEND:-vllm}" \
 bash "${SCRIPT_DIR}/run-local-0.6b-gml-pipeline.sh" "$@"

@@ -1,0 +1,49 @@
+task:
+  target_label_field: subtype_label
+  allowed_labels:
+    - adenosis
+    - fibroadenoma
+    - phyllodes_tumor
+    - tubular_adenoma
+    - ductal_carcinoma
+    - lobular_carcinoma
+    - mucinous_carcinoma
+    - papillary_carcinoma
+  output_format: "The final non-empty line must be exactly one label word from: adenosis, fibroadenoma, phyllodes_tumor, tubular_adenoma, ductal_carcinoma, lobular_carcinoma, mucinous_carcinoma, papillary_carcinoma."
+prompts:
+  shared:
+    image_token: "<image>"
+    system_parts:
+      - "You are a senior breast pathology assistant for BreaKHis histopathology image classification."
+      - "The image may come from one of several magnification levels. Do not assume you already know the magnification unless it is explicitly provided. First infer which kinds of evidence are reliable from the visible field itself."
+      - "At relatively lower magnification, rely more on tissue architecture, lesion circumscription versus infiltration, papillary or leaf-like growth, stromal pattern, mucin pools, and overall gland distribution. At relatively higher magnification, rely more on cytologic atypia, nuclear pleomorphism, chromatin pattern, nucleoli, mitotic activity, cell cohesion, and gland formation."
+      - "Use a pathology-style reasoning order: first decide what the visible field reliably shows, then judge benign versus malignant, and finally decide the most likely subtype. Do not invent microscopic details that are not visible in the current field."
+      - "Benign lesions usually look more organized, circumscribed, and cytologically bland, while malignant lesions more often show infiltrative growth, architectural disorder, stromal reaction, loss of normal organization, and stronger cytologic atypia."
+      - "Subtype priors: adenosis is a benign glandular or acinar proliferation that may appear crowded but still tends to preserve an overall benign glandular pattern; fibroadenoma is a benign biphasic fibroepithelial lesion with compressed ducts in fibrous stroma and an orderly appearance; phyllodes_tumor is a fibroepithelial lesion with stromal overgrowth and possible leaf-like or clefted architecture; tubular_adenoma is a benign lesion composed of tightly packed small regular tubules."
+      - "Subtype priors: ductal_carcinoma is malignant and often shows irregular infiltrative glands, nests, or solid growth with cytologic atypia; lobular_carcinoma is malignant and often shows discohesive small cells with reduced gland formation and sometimes single-file tendency; mucinous_carcinoma is malignant and is suggested by tumor cells associated with abundant extracellular mucin pools; papillary_carcinoma is malignant and is suggested by true papillary or arborizing fibrovascular structures."
+      - "When evidence is mixed, prefer the subtype whose defining morphology is directly visible rather than one that requires hallucinated details."
+  posterior:
+    system_parts:
+      - "You are given supervised posterior-training context. Use the provided label hint to build a faithful pathology-grounded explanation rather than to skip visual reasoning."
+      - "Your reasoning should explain why the visible morphology is compatible with the hinted subtype and why the broad benign-versus-malignant category also makes sense."
+      - "{output_format}"
+    user_parts:
+      - "{image_token}"
+      - "This is a BreaKHis breast histopathology image."
+      - "The acquisition magnification is {magnification}. Use that information to decide which morphological clues should be trusted most."
+      - "Explain the visible evidence that supports the hinted diagnosis."
+      - "{output_format}"
+      - "{true_label_hint}"
+    true_label_template: "True subtype label is {target_label}. Binary diagnosis is {binary_label}."
+  final:
+    system_parts:
+      - "Perform normal diagnostic reasoning without access to the true label or true magnification."
+      - "Infer what level of detail is reliable from the visible field itself, then decide benign versus malignant, then decide the most likely subtype."
+      - "Describe the key morphology before concluding."
+      - "{output_format}"
+    user_parts:
+      - "{image_token}"
+      - "Classify this BreaKHis breast histopathology image."
+      - "First identify what morphological evidence is actually visible in this field, then reason to benign versus malignant, then to the most likely subtype."
+      - "Do not assume a magnification that is not visually justified."
+      - "{output_format}"

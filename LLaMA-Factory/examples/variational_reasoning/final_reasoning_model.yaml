@@ -1,37 +1,36 @@
 ### model
-# original: Qwen/Qwen3-4B-Base
-# changed to: /home/linzhe/variational-reasoning/models/Qwen3-0.6B-Base
-model_name_or_path: /home/linzhe/variational-reasoning/models/Qwen3-0.6B-Base
+model_name_or_path: /root/VIAL/models/Qwen3-VL-2B-Thinking
+image_max_pixels: 589824
+image_min_pixels: 1024
+trust_remote_code: true
 
 ### method
 stage: sft
 do_train: true
 finetuning_type: full
-deepspeed: examples/deepspeed/ds_z2_config.json  
+deepspeed: examples/deepspeed/ds_z2_config.json
+freeze_vision_tower: false
+freeze_multi_modal_projector: false
 
 ### dataset
-dataset: Variational-Posterior-0.6B-GML-mix
-# original: not set, which falls back to LLaMA-Factory's default dataset_dir
-# changed to: /home/linzhe/variational-reasoning/datasets
-dataset_dir: /home/linzhe/variational-reasoning/datasets
-template: empty
+dataset: breakhis_variational_gml_mix
+dataset_dir: /root/VIAL/datasets
+template: qwen2_vl
 cutoff_len: 4096
 overwrite_cache: true
 preprocessing_num_workers: 16
-# Recompute this after building the local GML mix dataset.
-constant_loss_normalizer: 5799.76
+dataloader_num_workers: 4
+remove_unused_columns: false
 
 ### output
-# original: output/Variational-Reasoning-4B-GML
-# changed to: output/Variational-Reasoning-0.6B-GML
-output_dir: output/Variational-Reasoning-0.6B-GML
+output_dir: output/Variational-Reasoning-Qwen3-VL-2B-GML
 logging_steps: 1
 save_steps: 10000
 plot_loss: true
 
 ### train
 per_device_train_batch_size: 1
-gradient_accumulation_steps: 12 
+gradient_accumulation_steps: 12
 learning_rate: 1.0e-5
 num_train_epochs: 3.0
 weight_decay: 0
@@ -40,13 +39,8 @@ optim: adamw_torch
 adam_beta1: 0.9
 adam_beta2: 0.999
 adam_epsilon: 1.0e-8
-# max_grad_norm: 1.0
-
 warmup_ratio: 0.1
 bf16: true
 ddp_timeout: 180000000
-
 report_to: wandb
-# original: Variational-Reasoning-4B-GML
-# changed to: Variational-Reasoning-0.6B-GML
-run_name: Variational-Reasoning-0.6B-GML
+run_name: Variational-Reasoning-Qwen3-VL-2B-GML

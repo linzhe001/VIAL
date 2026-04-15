@@ -1,397 +1,267 @@
 import argparse
 import os
+import random
+import time
 from pathlib import Path
 
-import torch
-from transformers import AutoModelForCausalLM, AutoTokenizer
-from torch.utils.data import Dataset, DataLoader
-import deepspeed
-from jinja2 import Template
 import datasets
-from tqdm.auto import tqdm
+import deepspeed
+import torch
 import torch.distributed as dist
+from torch.utils.data import DataLoader, Dataset
+from tqdm.auto import tqdm
+from transformers import AutoModelForImageTextToText, AutoModelForVision2Seq, AutoProcessor
 
+from variational_reasoning.breakhis_vlm import (
+    DEFAULT_ARTIFACT_ROOT,
+    DEFAULT_IMAGE_MAX_PIXELS,
+    DEFAULT_IMAGE_MIN_PIXELS,
+    DEFAULT_MODEL_PATH,
+    DEFAULT_TASK_CONFIG_PATH,
+    build_full_conversation_encoding,
+    get_target_label,
+    load_dataset_split,
+    load_task_config,
+    resolve_model_name_or_path,
+)
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_POSTERIOR_NAME = str(REPO_ROOT / "LLaMA-Factory" / "output" / "Variational-Posterior-0.6B")
-DEFAULT_INITIAL_REASONING_MODEL = str(REPO_ROOT / "LLaMA-Factory" / "output" / "Initial-Reasoning-0.6B")
-DEFAULT_ARTIFACT_ROOT = REPO_ROOT / "artifacts" / "variational_reasoning"
-DEFAULT_BESPOKE_DATASET_PATH = str(REPO_ROOT / "datasets" / "Bespoke-Stratos-17k-Reformatted")
-
-def apply_bespoke_stratos_reasoning_template(question: str):
-    
-    prompt = Template("<|im_start|>system\nYour role as an assistant involves thoroughly exploring questions through a systematic long thinking process before providing the final precise and accurate solutions. This requires engaging in a comprehensive cycle of analysis, summarizing, exploration, reassessment, reflection, backtracing, and iteration to develop well-considered thinking process. Please structure your response into two main sections: Thought and Solution. In the Thought section, detail your reasoning process using the specified format: <|begin_of_thought|> {thought with steps separated with '\\n\\n'} <|end_of_thought|> Each step should include detailed considerations such as analisying questions, summarizing relevant findings, brainstorming new ideas, verifying the accuracy of the current steps, refining any errors, and revisiting previous steps. In the Solution section, based on various attempts, explorations, and reflections from the Thought section, systematically present the final solution that you deem correct. The solution should remain a logical, accurate, concise expression style and detail necessary step needed to reach the conclusion, formatted as follows: <|begin_of_solution|> {final formatted, precise, and clear solution} <|end_of_solution|> Now, try to solve the following question through the above guidelines:<|im_end|>\n<|im_start|>user\n{{question}}<|im_end|>\n<|im_start|>assistant\n<|begin_of_thought|>\n\n", keep_trailing_newline=True).render(question=question)
-    
-    return prompt
-
-
-def load_dataset_split(local_path: str | None, dataset_name: str | None, split: str = "train"):
-    if local_path:
-        dataset_path = Path(local_path).expanduser().resolve()
-        if (dataset_path / "dataset_dict.json").exists() or (dataset_path / "state.json").exists():
-            loaded = datasets.load_from_disk(str(dataset_path))
-            return loaded[split] if isinstance(loaded, datasets.DatasetDict) else loaded
-
-        if dataset_path.is_file() and dataset_path.suffix == ".parquet":
-            return datasets.load_dataset("parquet", data_files=str(dataset_path), split=split)
-
-        data_dir = dataset_path / "data" if (dataset_path / "data").exists() else dataset_path
-        if data_dir.exists() and any(data_dir.glob("*.parquet")):
-            return datasets.load_dataset("parquet", data_dir=str(data_dir), split=split)
-
-    if not dataset_name:
-        raise ValueError("Either local_path or dataset_name must be provided.")
-
-    return datasets.load_dataset(dataset_name, split=split)
-
-
-def resolve_model_name_or_path(model_name_or_path: str) -> str:
-    candidate_path = Path(model_name_or_path).expanduser()
-    if candidate_path.exists():
-        return str(candidate_path.resolve())
-    return model_name_or_path
-    
 
 deepspeed.init_distributed(dist_backend=os.environ.get("DEEPSPEED_DIST_BACKEND") or None)
 
-args_parser = argparse.ArgumentParser()
-args_parser.add_argument('--split_idx', type=int, required=True, help='Index of the split to process')
-args_parser.add_argument('--posterior_name', type=str, default=DEFAULT_POSTERIOR_NAME, help='Specify the model path of the trained variational posterior.')
-args_parser.add_argument('--initial_reasoning_model', type=str, default=DEFAULT_INITIAL_REASONING_MODEL, help='Specify the model path of the trained initial reasoning model.')
-args_parser.add_argument('--posterior_dataset_path', type=str, default=None, help='Local posterior dataset directory. Defaults to artifacts/variational_reasoning/<posterior_name>-<split_idx>.')
-args_parser.add_argument('--posterior_dataset_name', type=str, default=None, help='Optional Hugging Face dataset name for posterior samples.')
-args_parser.add_argument('--bespoke_dataset_path', type=str, default=DEFAULT_BESPOKE_DATASET_PATH, help='Local Bespoke-Stratos-17k-Reformatted dataset directory.')
-args_parser.add_argument('--bespoke_dataset_name', type=str, default=None, help='Optional Hugging Face dataset name for Bespoke-Stratos-17k-Reformatted.')
-args_parser.add_argument('--max_samples', type=int, default=None, help='Optional cap for a smoke test.')
-args_parser.add_argument('--output_dir', type=str, default=None, help='Local output directory. Defaults to artifacts/variational_reasoning/<posterior_name>-<split_idx>-initial_logps.')
-args_parser.add_argument('--push_to_hub_repo', type=str, default=None, help='Optional Hugging Face dataset repo to upload to.')
-args_parser.add_argument('--private', action='store_true', help='Upload to a private Hugging Face dataset repo.')
-args_parser.add_argument('--local_rank', type=int, default=-1, help='Local rank passed from deepspeed')  # this will provided automatically by DeepSpeed, so we should not specify it manually 
 
-args = args_parser.parse_args() 
-print(f'split_idx={args.split_idx}')
+def parse_args():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--split_idx", type=int, required=True)
+    parser.add_argument("--posterior_name", type=str, default=DEFAULT_MODEL_PATH)
+    parser.add_argument("--initial_reasoning_model", type=str, default=DEFAULT_MODEL_PATH)
+    parser.add_argument("--posterior_dataset_path", type=str, default=None)
+    parser.add_argument("--posterior_dataset_name", type=str, default=None)
+    parser.add_argument("--max_samples", type=int, default=None)
+    parser.add_argument("--output_dir", type=str, default=None)
+    parser.add_argument("--push_to_hub_repo", type=str, default=None)
+    parser.add_argument("--private", action="store_true")
+    parser.add_argument("--local_rank", type=int, default=-1)
+    parser.add_argument("--image_max_pixels", type=int, default=DEFAULT_IMAGE_MAX_PIXELS)
+    parser.add_argument("--image_min_pixels", type=int, default=DEFAULT_IMAGE_MIN_PIXELS)
+    parser.add_argument("--task_config", type=str, default=str(DEFAULT_TASK_CONFIG_PATH))
+    return parser.parse_args()
 
 
+args = parse_args()
 clean_posterior_name = Path(args.posterior_name).name
 dataset_name = f"{clean_posterior_name}-{args.split_idx}"
 posterior_dataset_path = args.posterior_dataset_path or str(DEFAULT_ARTIFACT_ROOT / dataset_name)
 hf_dataset = load_dataset_split(posterior_dataset_path, args.posterior_dataset_name)
-bespoke_dataset = load_dataset_split(args.bespoke_dataset_path, args.bespoke_dataset_name)
+task_config = load_task_config(args.task_config)
 if args.max_samples is not None:
-    limited_size = min(args.max_samples, len(hf_dataset), len(bespoke_dataset))
-    hf_dataset = hf_dataset.select(range(limited_size))
-    bespoke_dataset = bespoke_dataset.select(range(limited_size))
-
-assert len(hf_dataset) == len(bespoke_dataset)
+    hf_dataset = hf_dataset.select(range(min(args.max_samples, len(hf_dataset))))
 
 MODEL_NAME = resolve_model_name_or_path(args.initial_reasoning_model)
+processor = AutoProcessor.from_pretrained(MODEL_NAME, trust_remote_code=True)
+
+try:
+    model = AutoModelForImageTextToText.from_pretrained(MODEL_NAME, trust_remote_code=True, torch_dtype=torch.bfloat16).eval()
+except Exception:
+    model = AutoModelForVision2Seq.from_pretrained(MODEL_NAME, trust_remote_code=True, torch_dtype=torch.bfloat16).eval()
 
 
-# config DeepSpeed Zero-3
 deepspeed_config = {
-    "train_micro_batch_size_per_gpu": 1,  # batch size per GPU
+    "train_micro_batch_size_per_gpu": 1,
     "gradient_accumulation_steps": 1,
     "zero_optimization": {
-        "stage": 3,  # use Zero-3
-        "offload_optimizer": {"device": "cpu"},  
-        "offload_param": {"device": "cpu"},  
-        "stage3_max_live_parameters": 1e9,  
-        "stage3_prefetch_bucket_size": 5e8,  
-        "contiguous_gradients": True,  
-        "overlap_comm": True,  
+        "stage": 3,
+        "offload_optimizer": {"device": "cpu"},
+        "offload_param": {"device": "cpu"},
+        "stage3_max_live_parameters": 1e9,
+        "stage3_prefetch_bucket_size": 5e8,
+        "contiguous_gradients": True,
+        "overlap_comm": True,
     },
-    "bf16": {"enabled": True}, 
+    "bf16": {"enabled": True},
     "steps_per_print": 50,
 }
-deepspeed_config["train_batch_size"] = (
-    deepspeed_config["train_micro_batch_size_per_gpu"]
-    * deepspeed_config["gradient_accumulation_steps"]
-    * dist.get_world_size()
-)
+deepspeed_config["train_batch_size"] = dist.get_world_size()
+model_engine, _, _, _ = deepspeed.initialize(args=args, model=model, model_parameters=model.parameters(), config=deepspeed_config)
 
-class TextDataset(Dataset):
-    def __init__(self, hf_dataset, bespoke_dataset, tokenizer, max_seq_len=32000):
+
+class InitialDataset(Dataset):
+    def __init__(self, hf_dataset):
         self.hf_dataset = hf_dataset
-        self.bespoke_dataset = bespoke_dataset
-        self.tokenizer = tokenizer
-        self.max_seq_len = max_seq_len  
-        
+
     def __len__(self):
         return len(self.hf_dataset)
-    
+
     def __getitem__(self, idx):
-        prompt_idx = self.hf_dataset[idx]['prompt_idx']
-        prompt = apply_bespoke_stratos_reasoning_template(self.bespoke_dataset[idx]['question_content'])
-        posterior_response = self.hf_dataset[idx]['posterior_responses']
-        answer_text = Template("_thought|>\n\n<|begin_of_solution|>{{solution}}<|end_of_solution|>").render(solution=self.bespoke_dataset[idx]['solution_content'])    
-
-        prompt_id = tuple(self.tokenizer(prompt)['input_ids'])
-        posterior_response_id = tuple(self.tokenizer(posterior_response)['input_ids'])
-        answer_id = tuple(self.tokenizer(answer_text)['input_ids'])
-        
-        prompt_len = len(prompt_id) 
-        answer_len = len(answer_id)
-        if prompt_len + answer_len + len(posterior_response_id) > self.max_seq_len:
-            print(f"Warning: Prompt and answer length exceeds max_seq_len ({self.max_seq_len}). Truncating variational posterior response.")
-        think_len = min(len(posterior_response_id), self.max_seq_len - prompt_len - answer_len)
-        think_len = max(think_len, 1)  # make sure think_len >0
-        think_id = posterior_response_id[:think_len] 
-        think_text = self.tokenizer.decode(think_id, skip_special_tokens=False)        
-        
-        think_index = think_text.find('<|end_of')
-        if think_index != -1:
-            think_text = think_text[:think_index] + '<|end_of'
-        else:
-            think_text = think_text + '<|end_of'
-        
-        think_id = self.tokenizer(think_text)['input_ids']
-        think_len = len(think_id)
-
-        input_id = list(prompt_id) + list(think_id) + list(answer_id) 
-        input_id = torch.tensor(input_id)
-        attention_mask = torch.ones(len(input_id))
-        
+        sample = self.hf_dataset[idx]
+        answer = get_target_label(sample, task_config)
+        encoded = build_full_conversation_encoding(
+            sample,
+            sample["posterior_responses"],
+            processor,
+            processor.tokenizer,
+            task_config=task_config,
+            prompt_style="posterior",
+            use_hint=True,
+        )
+        answer_encoded = build_full_conversation_encoding(
+            sample,
+            answer,
+            processor,
+            processor.tokenizer,
+            task_config=task_config,
+            prompt_style="final",
+            use_hint=False,
+        )
+        input_ids = encoded["full_inputs"]["input_ids"][0]
+        attention_mask = encoded["full_inputs"]["attention_mask"][0]
+        pixel_values = encoded["full_inputs"].get("pixel_values")
+        image_grid_thw = encoded["full_inputs"].get("image_grid_thw")
+        answer_ids = answer_encoded["full_inputs"]["input_ids"][0]
+        answer_attention_mask = answer_encoded["full_inputs"]["attention_mask"][0]
+        answer_pixel_values = answer_encoded["full_inputs"].get("pixel_values")
+        answer_image_grid_thw = answer_encoded["full_inputs"].get("image_grid_thw")
         return {
-            'prompt_idx': prompt_idx,
-            'input_ids': input_id,
-            'attention_mask': attention_mask,
-            'prompt_len': prompt_len,
-            'think_len': think_len,
-            'answer_len': answer_len,
+            "prompt_idx": sample.get("prompt_idx", idx),
+            "think_input_ids": input_ids,
+            "think_attention_mask": attention_mask,
+            "think_pixel_values": pixel_values[0] if pixel_values is not None else None,
+            "think_image_grid_thw": image_grid_thw[0] if image_grid_thw is not None else None,
+            "think_prompt_len": encoded["prompt_len"],
+            "think_len": encoded["full_len"] - encoded["prompt_len"],
+            "answer_input_ids": answer_ids,
+            "answer_attention_mask": answer_attention_mask,
+            "answer_pixel_values": answer_pixel_values[0] if answer_pixel_values is not None else None,
+            "answer_image_grid_thw": answer_image_grid_thw[0] if answer_image_grid_thw is not None else None,
+            "answer_prompt_len": answer_encoded["prompt_len"],
+            "answer_len": answer_encoded["full_len"] - answer_encoded["prompt_len"],
         }
 
-def zero_pad_sequences(sequences, value=0, side="right"):
-    """ padding """
+
+def zero_pad_sequences(sequences, value=0):
     max_len = max(len(seq) for seq in sequences)
-    padded_sequences = []
-    
-    for seq in sequences:
-        pad_size = max_len - len(seq)
-        if side == "right":
-            padded_seq = torch.cat([seq, torch.full((pad_size,), value, dtype=seq.dtype)])
-        else:  # left padding
-            padded_seq = torch.cat([torch.full((pad_size,), value, dtype=seq.dtype), seq])
-        padded_sequences.append(padded_seq)
-    
-    return torch.stack(padded_sequences)
+    return torch.stack([torch.cat([seq, torch.full((max_len - len(seq),), value, dtype=seq.dtype)]) for seq in sequences])
+
 
 def dynamic_collate_fn(batch):
-    pad_token_id = tokenizer.pad_token_id or tokenizer.eos_token_id
-    pad_value = 0  # attention_mask filling value
-    
-    # use padding right
-    input_ids = zero_pad_sequences(
-        [item['input_ids'] for item in batch], 
-        value=pad_token_id,
-        side="right"
-    )
-    
-    attention_mask = zero_pad_sequences(
-        [item['attention_mask'] for item in batch], 
-        value=pad_value,
-        side="right"
-    )
-    
-    return {
-        'prompt_idx': [item['prompt_idx'] for item in batch],
-        'input_ids': input_ids,
-        'attention_mask': attention_mask,
-        'prompt_len': torch.tensor([item['prompt_len'] for item in batch]),
-        'think_len': torch.tensor([item['think_len'] for item in batch]),
-        'answer_len': torch.tensor([item['answer_len'] for item in batch]),
+    pad_token_id = processor.tokenizer.pad_token_id or processor.tokenizer.eos_token_id
+    collated = {
+        "prompt_idx": [item["prompt_idx"] for item in batch],
+        "think_input_ids": zero_pad_sequences([item["think_input_ids"] for item in batch], value=pad_token_id),
+        "think_attention_mask": zero_pad_sequences([item["think_attention_mask"] for item in batch], value=0),
+        "think_prompt_len": torch.tensor([item["think_prompt_len"] for item in batch]),
+        "think_len": torch.tensor([item["think_len"] for item in batch]),
+        "answer_input_ids": zero_pad_sequences([item["answer_input_ids"] for item in batch], value=pad_token_id),
+        "answer_attention_mask": zero_pad_sequences([item["answer_attention_mask"] for item in batch], value=0),
+        "answer_prompt_len": torch.tensor([item["answer_prompt_len"] for item in batch]),
+        "answer_len": torch.tensor([item["answer_len"] for item in batch]),
     }
+    if batch[0]["think_pixel_values"] is not None:
+        collated["think_pixel_values"] = torch.stack([item["think_pixel_values"] for item in batch])
+        collated["answer_pixel_values"] = torch.stack([item["answer_pixel_values"] for item in batch])
+    if batch[0]["think_image_grid_thw"] is not None:
+        collated["think_image_grid_thw"] = torch.stack([item["think_image_grid_thw"] for item in batch])
+        collated["answer_image_grid_thw"] = torch.stack([item["answer_image_grid_thw"] for item in batch])
+    return collated
 
 
-
-tokenizer = AutoTokenizer.from_pretrained(MODEL_NAME)
-tokenizer.pad_token = tokenizer.eos_token
-
-# initialize DeepSpeed model
-model = AutoModelForCausalLM.from_pretrained(
-    MODEL_NAME,
-    torch_dtype=torch.bfloat16,  
-).eval()
-
-model_engine, optimizer, _, _ = deepspeed.initialize(
-    args=args,
-    model=model,
-    model_parameters=model.parameters(),
-    config=deepspeed_config
-)
-
-print(f"Rank {dist.get_rank()}: Model initialized on device {model_engine.device}")
+dataset = InitialDataset(hf_dataset)
+sampler = torch.utils.data.distributed.DistributedSampler(dataset, num_replicas=dist.get_world_size(), rank=dist.get_rank(), shuffle=False, drop_last=False)
+dataloader = DataLoader(dataset, batch_size=1, collate_fn=dynamic_collate_fn, sampler=sampler, num_workers=0, pin_memory=True)
 
 
-## initialize dataset
-dataset = TextDataset(hf_dataset, bespoke_dataset, tokenizer)
+def compute_segment_logprobs(input_ids, attention_mask, prompt_len, segment_len, pixel_values=None, image_grid_thw=None):
+    kwargs = {"input_ids": input_ids.to(model_engine.device), "attention_mask": attention_mask.to(model_engine.device)}
+    if pixel_values is not None:
+        kwargs["pixel_values"] = pixel_values.to(model_engine.device)
+    if image_grid_thw is not None:
+        kwargs["image_grid_thw"] = image_grid_thw.to(model_engine.device)
+    outputs = model_engine(**kwargs)
+    logits = outputs.logits
+    shift_logits = logits[..., :-1, :]
+    shift_labels = kwargs["input_ids"][..., 1:]
+    segment_logits = shift_logits[..., prompt_len - 1 : prompt_len + segment_len - 1, :]
+    segment_labels = shift_labels[..., prompt_len - 1 : prompt_len + segment_len - 1]
+    segment_log_probs = torch.log_softmax(segment_logits.float(), dim=-1)
+    return torch.gather(segment_log_probs, dim=-1, index=segment_labels.unsqueeze(-1)).squeeze(-1)
 
-sampler = torch.utils.data.distributed.DistributedSampler(
-    dataset, 
-    num_replicas=dist.get_world_size(),
-    rank=dist.get_rank(),
-    shuffle=False,
-    drop_last=False  # avoid to drop any data
-)
-
-dataloader = DataLoader(
-    dataset, 
-    batch_size=deepspeed_config["train_micro_batch_size_per_gpu"],
-    collate_fn=dynamic_collate_fn,
-    sampler=sampler,  
-    num_workers=4,
-    pin_memory=True
-)
 
 @torch.no_grad()
 def compute_logprobs():
-    model_engine.module.eval()  
     think_logps_list = []
     answer_logps_list = []
-    
-    # each GPU process its own data
     for batch in tqdm(dataloader, disable=(dist.get_rank() != 0)):
-        input_ids = batch['input_ids'].to(model_engine.device)
-        attention_mask = batch['attention_mask'].to(model_engine.device)
-
-        assert len(input_ids) == 1, "Batch size must be 1 for log probability computation"
-        
-        prompt_idx = batch['prompt_idx'][0]
-        prompt_len = batch['prompt_len'][0].item()
-        think_len = batch['think_len'][0].item()
-        answer_len = batch['answer_len'][0].item()
-        
-        outputs = model_engine(input_ids, attention_mask=attention_mask)
-        logits = outputs.logits
-        
-        # compute log likelihood
-        shift_logits = logits[..., :-1, :]#.contiguous()
-        shift_labels = input_ids[..., 1:]#.contiguous()
-        think_logits = shift_logits[..., prompt_len - 1 : prompt_len + think_len - 1, :]
-        think_labels = shift_labels[..., prompt_len - 1 : prompt_len + think_len - 1]
-        answer_logits = shift_logits[..., prompt_len + think_len - 1 : prompt_len + think_len + answer_len - 1, :]
-        answer_labels = shift_labels[..., prompt_len + think_len - 1 : prompt_len + think_len + answer_len - 1]
-        del shift_logits  
-        del shift_labels
-        
-        think_log_probs = torch.log_softmax(think_logits.float(), dim=-1)
-        think_logprobs = torch.gather(
-            think_log_probs, 
-            dim=-1, 
-            index=think_labels.unsqueeze(-1)
-        ).squeeze(-1)
-        think_logps_list.append((prompt_idx, think_logprobs[0].cpu().numpy().tolist())) 
-        del think_logprobs, think_log_probs, think_logits, think_labels
-        
-        answer_log_probs = torch.log_softmax(answer_logits.float(), dim=-1)
-        answer_logprobs = torch.gather(
-            answer_log_probs, 
-            dim=-1, 
-            index=answer_labels.unsqueeze(-1)
-        ).squeeze(-1)
-        answer_logps_list.append((prompt_idx, answer_logprobs[0].cpu().numpy().tolist())) 
-        del answer_logprobs, answer_log_probs, answer_logits, answer_labels
+        prompt_idx = batch["prompt_idx"][0]
+        think_logprobs = compute_segment_logprobs(
+            batch["think_input_ids"],
+            batch["think_attention_mask"],
+            batch["think_prompt_len"][0].item(),
+            batch["think_len"][0].item(),
+            batch.get("think_pixel_values"),
+            batch.get("think_image_grid_thw"),
+        )
+        answer_logprobs = compute_segment_logprobs(
+            batch["answer_input_ids"],
+            batch["answer_attention_mask"],
+            batch["answer_prompt_len"][0].item(),
+            batch["answer_len"][0].item(),
+            batch.get("answer_pixel_values"),
+            batch.get("answer_image_grid_thw"),
+        )
+        think_logps_list.append((prompt_idx, think_logprobs[0].cpu().numpy().tolist()))
+        answer_logps_list.append((prompt_idx, answer_logprobs[0].cpu().numpy().tolist()))
         torch.cuda.empty_cache()
-    
     return think_logps_list, answer_logps_list
 
 
-
 local_think_logprobs, local_answer_logprobs = compute_logprobs()
+dist.barrier()
 
-dist.barrier()  # make sure all processes finish
-
-
-import time
-import random
-
-max_retries = 3  # Maximum retry attempts
-initial_wait = 1  # Initial wait time (seconds)
-backoff_factor = 2  # Exponential backoff factor
-jitter_range = 0.5  # Random jitter range (avoid process synchronization retries)
 
 def gather_with_retry(local_data):
     world_size = dist.get_world_size()
     gathered_data = [None] * world_size
     attempt = 0
-    success = False
-
-    while attempt < max_retries and not success:
+    while attempt < 3:
         try:
-            # Synchronize all processes (ensure consistent state during retries)
             dist.barrier()
-            
-            # Perform communication operation
-            dist.gather_object(
-                local_data,
-                gathered_data if dist.get_rank() == 0 else None,
-                dst=0
-            )
-            success = True
-            
-        except RuntimeError as e:
-            if "NCCL Error" not in str(e):
-                raise  # Non-NCCL errors are raised directly
-            
+            dist.gather_object(local_data, gathered_data if dist.get_rank() == 0 else None, dst=0)
+            return gathered_data
+        except RuntimeError as exc:
+            if "NCCL Error" not in str(exc):
+                raise
             attempt += 1
-            if attempt >= max_retries:
-                raise RuntimeError(f"Failed after {max_retries} retries") from e
-                
-            # Exponential backoff + random jitter
-            wait_time = initial_wait * (backoff_factor ** (attempt - 1))
-            jitter = wait_time * random.uniform(-jitter_range, jitter_range)
-            actual_wait = max(0.1, wait_time + jitter)  # Avoid negative wait time
-            
-            if dist.get_rank() == 0:
-                print(f"⚠️ NCCL error (Attempt {attempt}/{max_retries}), waiting {actual_wait:.2f} seconds before retry")
-            time.sleep(actual_wait)
-    
+            if attempt >= 3:
+                raise
+            time.sleep(max(0.1, (2 ** (attempt - 1)) + random.uniform(-0.5, 0.5)))
     return gathered_data
 
+
+def merge_and_sort_logprobs(gathered_logprobs):
+    flat = [item for sublist in gathered_logprobs for item in sublist]
+    flat.sort(key=lambda x: x[0])
+    seen = set()
+    merged = []
+    for prompt_idx, values in flat:
+        if prompt_idx not in seen:
+            seen.add(prompt_idx)
+            merged.append(values)
+    return merged
 
 
 all_think_logprobs = gather_with_retry(local_think_logprobs)
 all_answer_logprobs = gather_with_retry(local_answer_logprobs)
+dist.barrier()
 
-
-        
-dist.barrier()  # Ensure all processes have completed computation
-
-
-def merge_and_sort_logprobs(gathered_logprobs):
-    """Merge and sort by prompt_idx"""
-    flat_logprobs = [item for sublist in gathered_logprobs for item in sublist]
-    flat_logprobs.sort(key=lambda x: x[0])  # Sort by prompt_idx
-    
-    sample_idx_set = set()
-    new_flag_logprobs = []
-    for lp in flat_logprobs:
-        if lp[0] not in sample_idx_set: 
-            sample_idx_set.add(lp[0])
-            new_flag_logprobs.append(lp[1])
-    
-    return new_flag_logprobs
-        
-        
-# Only rank 0 saves and uploads results
 if dist.get_rank() == 0:
-    flat_think_logprobs = merge_and_sort_logprobs(all_think_logprobs) 
-    flat_answer_logprobs = merge_and_sort_logprobs(all_answer_logprobs)
-    
-    # Ensure result counts match
-    assert len(flat_think_logprobs) == len(hf_dataset), f"Response log probabilities length mismatch: len(flat_logprobs)={len(flat_think_logprobs)}, len(hf_dataset)={len(hf_dataset)}"
-    assert len(flat_answer_logprobs) == len(hf_dataset), f"Answer log probabilities length mismatch: len(flat_answer_logprobs)={len(flat_answer_logprobs)}, len(hf_dataset)={len(hf_dataset)}" 
-    
-    # Add columns and upload
-    hf_dataset = hf_dataset.add_column('think_logps', flat_think_logprobs)
-    hf_dataset = hf_dataset.add_column('answer_logps', flat_answer_logprobs)
-    datasetdict = datasets.DatasetDict({'train': hf_dataset})
+    hf_dataset = hf_dataset.add_column("think_logps", merge_and_sort_logprobs(all_think_logprobs))
+    hf_dataset = hf_dataset.add_column("answer_logps", merge_and_sort_logprobs(all_answer_logprobs))
+    datasetdict = datasets.DatasetDict({"train": hf_dataset})
     output_dir = Path(args.output_dir or DEFAULT_ARTIFACT_ROOT / f"{dataset_name}-initial_logps")
     datasetdict.save_to_disk(str(output_dir))
     print(f"saved to local dataset: {output_dir}")
-
     if args.push_to_hub_repo:
-        print(f"Results uploaded to {args.push_to_hub_repo}")
         datasetdict.push_to_hub(args.push_to_hub_repo, private=args.private)
+        print(f"Results uploaded to {args.push_to_hub_repo}")
 
 if dist.is_initialized():
     dist.destroy_process_group()
