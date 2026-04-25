@@ -92,7 +92,8 @@ for sample_idx in tqdm(range(len(base_dataset)), desc="select best posterior sam
         chosen_sample = dataset_list[chosen_idx][sample_idx]
         answer = get_target_label(chosen_sample, task_config)
         reasoning = extract_reasoning_text(chosen_sample["posterior_responses"], task_config)
-        assistant_content = f"{reasoning}\n\n{answer}" if reasoning else answer
+        wrapped_answer = f"\\boxed{{{answer}}}"
+        assistant_content = f"{reasoning}\n\n{wrapped_answer}" if reasoning else wrapped_answer
         selected_rows.append(
             build_training_sample(chosen_sample, assistant_content, task_config=task_config, prompt_style="final", use_hint=False)
             | {"source": chosen_idx}

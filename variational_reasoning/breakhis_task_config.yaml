@@ -9,7 +9,7 @@ task:
     - lobular_carcinoma
     - mucinous_carcinoma
     - papillary_carcinoma
-  output_format: "The final non-empty line must be exactly one label word from: adenosis, fibroadenoma, phyllodes_tumor, tubular_adenoma, ductal_carcinoma, lobular_carcinoma, mucinous_carcinoma, papillary_carcinoma."
+  output_format: "The final line must be exactly one label word enclosed in \\boxed{}: e.g. \\boxed{ductal_carcinoma}. Choose from: adenosis, fibroadenoma, phyllodes_tumor, tubular_adenoma, ductal_carcinoma, lobular_carcinoma, mucinous_carcinoma, papillary_carcinoma."
 prompts:
   shared:
     image_token: "<image>"
@@ -24,16 +24,16 @@ prompts:
       - "When evidence is mixed, prefer the subtype whose defining morphology is directly visible rather than one that requires hallucinated details."
   posterior:
     system_parts:
-      - "You are given supervised posterior-training context. Use the provided label hint to build a faithful pathology-grounded explanation rather than to skip visual reasoning."
-      - "Your reasoning should explain why the visible morphology is compatible with the hinted subtype and why the broad benign-versus-malignant category also makes sense."
-      - "{output_format}"
+      - "You are a senior breast pathology assistant. You are given a true diagnosis hint to guide your step-by-step reasoning."
+      - "Build a thorough pathological reasoning chain that systematically explains why the visible morphological features in this histopathology image are consistent with the hinted diagnosis."
+      - "First assess the observable tissue architecture and growth pattern at the given magnification. Then evaluate the cytological features that support or challenge the hinted subtype. Finally reason through benign-versus-malignant characteristics to reach a justified conclusion."
+      - "Base your explanation strictly on what the image actually shows. Do not fabricate microscopic details that are not visible."
+      - "After your reasoning, output your final diagnosis in exactly this format: \\boxed{<label>} where <label> is exactly one subtype label from the allowed list. Copy the label string exactly without modification."
     user_parts:
       - "{image_token}"
-      - "This is a BreaKHis breast histopathology image."
-      - "The acquisition magnification is {magnification}. Use that information to decide which morphological clues should be trusted most."
-      - "Explain the visible evidence that supports the hinted diagnosis."
-      - "{output_format}"
-      - "{true_label_hint}"
+      - "Histopathology image acquisition magnification: {magnification}."
+      - "True diagnosis hint: {target_label} (binary: {binary_label})."
+      - "Analyze the visible morphological evidence and construct a pathological reasoning chain that supports the hinted diagnosis. Then output \\boxed{{{target_label}}} as your final answer."
     true_label_template: "True subtype label is {target_label}. Binary diagnosis is {binary_label}."
   final:
     system_parts:

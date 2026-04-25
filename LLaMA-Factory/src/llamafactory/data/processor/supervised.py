@@ -89,6 +89,7 @@ class SupervisedDatasetProcessor(DatasetProcessor):
         # build inputs with format `<bos> X Y <eos>` and labels with format `<ignore> ... <ignore> Y <eos>`
         # for multiturn examples, we only mask the prompt part in each prompt-response pair.
         model_inputs = defaultdict(list)
+        weights = examples.get("_weight")
         for i in range(len(examples["_prompt"])):
             if len(examples["_prompt"][i]) % 2 != 1 or len(examples["_response"][i]) != 1:
                 logger.warning_rank0(
@@ -108,7 +109,7 @@ class SupervisedDatasetProcessor(DatasetProcessor):
             model_inputs["input_ids"].append(input_ids)
             model_inputs["attention_mask"].append([1] * len(input_ids))
             model_inputs["labels"].append(labels)
-            model_inputs["weight"].append(examples["_weight"][i])
+            model_inputs["weight"].append(weights[i] if weights is not None else 1.0)
             model_inputs["images"].append(examples["_images"][i])
             model_inputs["videos"].append(examples["_videos"][i])
             model_inputs["audios"].append(examples["_audios"][i])
@@ -129,6 +130,7 @@ class PackedSupervisedDatasetProcessor(SupervisedDatasetProcessor):
         # TODO: use `position_ids` to achieve packing
         # build inputs with format `<bos> X1 Y1 <eos> <bos> X2 Y2 <eos>`
         # and labels with format `<ignore> ... <ignore> Y1 <eos> <ignore> ... <ignore> Y2 <eos>`
+        weights = examples.get("_weight")
         valid_num = 0
         batch_input_ids, batch_labels, batch_images, batch_videos, batch_audios, batch_weight = [], [], [], [], [], []
         lengths = []
@@ -157,7 +159,7 @@ class PackedSupervisedDatasetProcessor(SupervisedDatasetProcessor):
                 length2indexes[length].append(valid_num)
                 batch_input_ids.append(input_ids)
                 batch_labels.append(labels)
-                batch_weight.append(examples["_weight"][i])
+                batch_weight.append(weights[i] if weights is not None else 1.0)
                 batch_images.append(examples["_images"][i] or [])
                 batch_videos.append(examples["_videos"][i] or [])
                 batch_audios.append(examples["_audios"][i] or [])

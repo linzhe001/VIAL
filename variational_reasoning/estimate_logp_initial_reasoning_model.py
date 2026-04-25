@@ -29,6 +29,15 @@ from variational_reasoning.breakhis_vlm import (
 deepspeed.init_distributed(dist_backend=os.environ.get("DEEPSPEED_DIST_BACKEND") or None)
 
 
+def str_to_bool(value: str) -> bool:
+    normalized = value.strip().lower()
+    if normalized in {"1", "true", "yes", "y", "on"}:
+        return True
+    if normalized in {"0", "false", "no", "n", "off"}:
+        return False
+    raise argparse.ArgumentTypeError(f"Expected a boolean value, got: {value}")
+
+
 def parse_args():
     parser = argparse.ArgumentParser()
     parser.add_argument("--split_idx", type=int, required=True)
@@ -44,6 +53,19 @@ def parse_args():
     parser.add_argument("--image_max_pixels", type=int, default=DEFAULT_IMAGE_MAX_PIXELS)
     parser.add_argument("--image_min_pixels", type=int, default=DEFAULT_IMAGE_MIN_PIXELS)
     parser.add_argument("--task_config", type=str, default=str(DEFAULT_TASK_CONFIG_PATH))
+    parser.add_argument(
+        "--think_prompt_style",
+        type=str,
+        choices=("posterior", "final"),
+        default="posterior",
+        help="Prompt style used when scoring posterior_responses with the initial model.",
+    )
+    parser.add_argument(
+        "--think_use_hint",
+        type=str_to_bool,
+        default=True,
+        help="Whether the initial-model thought scorer may include the true-label hint.",
+    )
     return parser.parse_args()
 
 
@@ -94,18 +116,19 @@ class InitialDataset(Dataset):
     def __getitem__(self, idx):
         sample = self.hf_dataset[idx]
         answer = get_target_label(sample, task_config)
+        wrapped_answer = f"\\boxed{{{answer}}}"
         encoded = build_full_conversation_encoding(
             sample,
             sample["posterior_responses"],
             processor,
             processor.tokenizer,
             task_config=task_config,
-            prompt_style="posterior",
-            use_hint=True,
+            prompt_style=args.think_prompt_style,
+            use_hint=args.think_use_hint,
         )
         answer_encoded = build_full_conversation_encoding(
             sample,
-            answer,
+            wrapped_answer,
             processor,
             processor.tokenizer,
             task_config=task_config,

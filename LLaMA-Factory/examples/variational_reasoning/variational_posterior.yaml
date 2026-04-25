@@ -8,7 +8,7 @@ trust_remote_code: true
 stage: sft
 do_train: true
 finetuning_type: full
-deepspeed: examples/deepspeed/ds_z2_config.json
+deepspeed: examples/deepspeed/ds_z2_offload_config.json
 freeze_vision_tower: false
 freeze_multi_modal_projector: false
 
@@ -33,7 +33,7 @@ plot_loss: true
 per_device_train_batch_size: 1
 gradient_accumulation_steps: 1
 learning_rate: 1.0e-5
-num_train_epochs: 10.0
+num_train_epochs: 1.0
 weight_decay: 1.0e-4
 lr_scheduler_type: cosine
 optim: adamw_torch
@@ -44,5 +44,5 @@ max_grad_norm: 1.0
 warmup_ratio: 0.05
 bf16: true
 ddp_timeout: 180000000
-report_to: wandb
+report_to: none
 run_name: Variational-Posterior-Qwen3-VL-2B

@@ -17,11 +17,19 @@
 # limitations under the License.
 
 from dataclasses import dataclass
+from importlib.util import find_spec
 from typing import TYPE_CHECKING, Optional
 
 import numpy as np
 import torch
-from transformers.utils import is_jieba_available, is_nltk_available
+from transformers.utils import is_nltk_available
+
+try:
+    from transformers.utils import is_jieba_available
+except ImportError:
+
+    def is_jieba_available() -> bool:
+        return find_spec("jieba") is not None
 
 from ...extras.constants import IGNORE_INDEX
 from ...extras.misc import numpify

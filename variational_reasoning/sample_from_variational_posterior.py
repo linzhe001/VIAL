@@ -21,6 +21,7 @@ from variational_reasoning.breakhis_vlm import (
     DEFAULT_MODEL_PATH,
     DEFAULT_TASK_CONFIG_PATH,
     build_prompt_messages,
+    extract_thought_prefix_until_end_think,
     load_dataset_split,
     load_qwen_vl_runtime,
     load_task_config,
@@ -29,6 +30,8 @@ from variational_reasoning.breakhis_vlm import (
     resolve_model_name_or_path,
     to_processor_messages,
 )
+
+KEEP_END_THINK_TAG = True  # breakhis pipeline does not use <|end_of_thought|>
 
 
 def parse_args():
@@ -149,9 +152,11 @@ def main():
             )
 
         outputs = llm.generate(vllm_inputs, sampling_params=sampling_params, use_tqdm=True)
-        responses = [output.outputs[0].text for output in outputs]
+        responses = [extract_thought_prefix_until_end_think(output.outputs[0].text, keep_end_tag=KEEP_END_THINK_TAG) for output in outputs]
     else:
         responses = generate_with_transformers(dataset, args, posterior_name, processor, tokenizer, None, task_config)
+
+    responses = [extract_thought_prefix_until_end_think(text, keep_end_tag=KEEP_END_THINK_TAG) for text in responses]
 
     columns = {name: dataset[name] for name in dataset.column_names}
     columns["posterior_responses"] = responses

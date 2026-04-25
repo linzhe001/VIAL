@@ -23,6 +23,41 @@ DEFAULT_IMAGE_MIN_PIXELS = 32 * 32
 DEFAULT_TASK_CONFIG_PATH = REPO_ROOT / "variational_reasoning" / "breakhis_task_config.yaml"
 
 
+END_THINK_TAG = "</think>"
+
+
+def extract_thought_prefix_until_end_think(response_text: str, *, keep_end_tag: bool) -> str:
+    """Strictly extract thought as `response_text[0: ... </think>]`.
+
+    Key properties (per repo workflow requirements):
+    - Extraction ALWAYS starts from the output prefix (index 0).
+    - It DOES NOT require the output to start with `<think>`.
+    - It stops at the first occurrence of `</think>`.
+    - If `</think>` is missing, returns an empty string (strict).
+    - `keep_end_tag` controls whether `</think>` is included in the returned text.
+    """
+
+    if not response_text:
+        return ""
+
+    end_idx = response_text.find(END_THINK_TAG)
+    if end_idx == -1:
+        return ""
+
+    slice_end = end_idx + len(END_THINK_TAG) if keep_end_tag else end_idx
+    return response_text[:slice_end].strip()
+
+
+def extract_qwen_thought_prefix(response_text: str, *, keep_end_tag: bool = True) -> str:
+    """Back-compat alias.
+
+    Historically this repo used different heuristics; now we strictly extract the
+    output prefix up to `</think>`.
+    """
+
+    return extract_thought_prefix_until_end_think(response_text, keep_end_tag=keep_end_tag)
+
+
 def _resolve_task_config_path(task_config_path: str | Path | None = None) -> Path:
     candidate = Path(task_config_path or DEFAULT_TASK_CONFIG_PATH).expanduser()
     if not candidate.is_absolute():
@@ -175,24 +210,27 @@ def get_last_nonempty_line(text: str) -> str:
 
 
 def parse_target_label(text: str, task_config: dict[str, Any]) -> str | None:
-    last_line = get_last_nonempty_line(text)
-    if not last_line:
+    # First try to extract \boxed{label}. Use the last \boxed{} occurrence.
+    import re
+    boxed_matches = list(re.finditer(r'\\boxed\{([^}]*)\}', text))
+    if boxed_matches:
+        candidate = boxed_matches[-1].group(1).strip()
+    else:
+        # Fall back to the last non-empty line (bare label format).
+        candidate = get_last_nonempty_line(text)
+    if not candidate:
         return None
-    normalized = last_line.strip().lower()
+    normalized = candidate.strip().lower()
     if normalized not in get_allowed_labels(task_config):
         return None
     return normalized
 
 
 def extract_reasoning_text(response_text: str, task_config: dict[str, Any]) -> str:
-    lines = response_text.splitlines()
-    while lines and not lines[-1].strip():
-        lines.pop()
-    if lines and parse_target_label(lines[-1], task_config) is not None:
-        lines.pop()
-        while lines and not lines[-1].strip():
-            lines.pop()
-    return "\n".join(lines).strip()
+    # Breakhis workflow requirement: strictly keep the model's thought section as
+    # the output prefix ending at `</think>` (no `<think>` prefix required).
+    # The breakhis workflow does not rely on `<|end_of_thought|>`, so we keep `</think>`.
+    return extract_thought_prefix_until_end_think(response_text, keep_end_tag=True)
 
 
 def ensure_list(value: Any) -> list[Any]:

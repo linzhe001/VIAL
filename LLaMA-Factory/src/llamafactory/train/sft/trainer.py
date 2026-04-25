@@ -95,7 +95,13 @@ def ForCausalLMLoss(
     return loss
 
 def DrSFTLoss(outputs, labels, weight, config, num_items_in_batch=None, constant_loss_normalizer=None):
-    loss = ForCausalLMLoss(logits=outputs.logits, labels=labels, weight=weight, vocab_size=config.vocab_size, num_items_in_batch=num_items_in_batch, constant_loss_normalizer=constant_loss_normalizer )
+    vocab_size = getattr(config, "vocab_size", None)
+    if vocab_size is None and getattr(config, "text_config", None) is not None:
+        vocab_size = getattr(config.text_config, "vocab_size", None)
+    if vocab_size is None:
+        vocab_size = outputs.logits.shape[-1]
+
+    loss = ForCausalLMLoss(logits=outputs.logits, labels=labels, weight=weight, vocab_size=vocab_size, num_items_in_batch=num_items_in_batch, constant_loss_normalizer=constant_loss_normalizer )
     return loss
 
 

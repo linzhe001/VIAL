@@ -8,7 +8,7 @@ trust_remote_code: true
 stage: sft
 do_train: true
 finetuning_type: full
-deepspeed: examples/deepspeed/ds_z2_config.json
+deepspeed: examples/deepspeed/ds_z2_offload_config.json
 freeze_vision_tower: false
 freeze_multi_modal_projector: false
 
@@ -42,5 +42,5 @@ adam_epsilon: 1.0e-8
 warmup_ratio: 0.1
 bf16: true
 ddp_timeout: 180000000
-report_to: wandb
+report_to: none
 run_name: Variational-Reasoning-Qwen3-VL-2B-GML
