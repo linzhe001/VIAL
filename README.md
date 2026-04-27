@@ -1,4 +1,4 @@
-# VIAL
+# VIAL---Gay Master
 
 本仓库当前主要围绕 BreaKHis 病理图像数据集、Qwen3-VL、多环境训练/采样配置，以及 variational reasoning 流程改造进行开发和记录。
 
